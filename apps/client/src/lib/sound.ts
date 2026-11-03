@@ -1,8 +1,9 @@
 /**
- * Move sounds. A short, woody "thock" like the piece-drop sound on online chess sites,
- * synthesised with Web Audio so no third-party assets are bundled. Drop your own file at
- * `public/sounds/move.mp3` (and optionally `capture.mp3`) to use it instead.
+ * Move sounds. Moves (and captures) play the bundled chess move sample; if it fails to load,
+ * a short, woody "thock" is synthesised with Web Audio instead.
  */
+
+import moveSoundUrl from './Sound/chess_move_sound.mp3';
 
 type SoundName = 'move' | 'capture' | 'end';
 
@@ -43,16 +44,13 @@ export function unlockAudio(): void {
 }
 
 async function loadSamples(c: AudioContext): Promise<void> {
-  for (const name of ['move', 'capture'] as const) {
-    samples.set(name, null);
-    try {
-      const res = await fetch(`/sounds/${name}.mp3`);
-      const type = res.headers.get('content-type') ?? '';
-      if (!res.ok || type.includes('html')) continue;
-      samples.set(name, await c.decodeAudioData(await res.arrayBuffer()));
-    } catch {
-      /* fall back to synthesis */
-    }
+  samples.set('move', null);
+  try {
+    const res = await fetch(moveSoundUrl);
+    if (!res.ok) return;
+    samples.set('move', await c.decodeAudioData(await res.arrayBuffer()));
+  } catch {
+    /* fall back to synthesis */
   }
 }
 

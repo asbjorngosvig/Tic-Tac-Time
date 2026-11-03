@@ -50,16 +50,18 @@ apps/server/src/
   test/         helpers.ts (harness: real server + real socket.io-client + ManualClock),
                 game.int.test.ts
 apps/client/src/
-  main.ts, App.svelte (header, mute toggle, small hand-written router), app.css (theme tokens,
-                light/dark)
-  routes/       Landing.svelte (Create game), Game.svelte (board, clocks, stats, resign, invite)
-  components/   Board, Clock (redraws every animation frame, tenths under 10 s), Countdown,
-                ResultOverlay
+  main.ts, App.svelte (header, mute toggle, page switch), app.css (all colour/font tokens,
+                light "manila" + dark "clock case"; fonts are <link>ed in index.html)
+  routes/       Landing (Create game + contents), Rules (/rules, figures built from shared
+                incrementForMove), Reserved (/profile, /leaderboards, unknown paths: no fake data),
+                Game (clock case, board, scoresheet, resign, invite)
+  components/   Board, Clock (one chess-clock face; redraws every animation frame, tenths under
+                10 s), Piece (X/O SVG used everywhere), CreateGame, Countdown, ResultOverlay
   lib/          socket.ts (one shared socket), room.svelte.ts (state store; rejoins on reconnect;
                 triggers sounds), timeSync.ts (5 pings, keep the lowest-round-trip sample, estimate
                 server-clock offset), session.ts (token in localStorage, read once per page load),
                 sound.ts (Web Audio synthesized move/removal/end sounds; optional
-                public/sounds/move.mp3 / capture.mp3 override), router.svelte.ts, format.ts
+                public/sounds/move.mp3 / capture.mp3 override), router.svelte.ts (`page` getter + `link` click handler), format.ts
 ```
 
 ## Architecture rules
@@ -73,7 +75,7 @@ apps/client/src/
   can't stall a game. `applyMove` checks for a timeout first, so a move that arrives late is
   rejected with `GAME_OVER`.
 - **The client clock is cosmetic:** displayed time = `remainingMs − (serverNow() −
-  turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
+turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
 - **Seats:** the first two distinct session tokens get p1/p2; everyone after that is a spectator.
   Joining again with the same token reclaims the seat. A disconnected player's clock keeps
   running, and they forfeit after 30 s (`abandon`).

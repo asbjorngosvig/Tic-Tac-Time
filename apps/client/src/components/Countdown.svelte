@@ -30,15 +30,16 @@
     inset: 0;
     display: grid;
     place-items: center;
-    background: color-mix(in srgb, var(--bg) 55%, transparent);
-    backdrop-filter: blur(2px);
-    border-radius: 18px;
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
     z-index: 2;
   }
 
   .n {
-    font-size: 7rem;
+    font-family: var(--font-display);
+    font-stretch: 68%;
+    font-size: 9rem;
     font-weight: 900;
+    line-height: 1;
     animation: tick 900ms ease-out;
   }
 
@@ -50,6 +51,12 @@
     30% {
       opacity: 1;
       transform: scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .n {
+      animation: none;
     }
   }
 </style>

@@ -1,4 +1,13 @@
-/** Minimal history router: `/` and `/game/:roomId`. */
+export type Page = 'landing' | 'rules' | 'profile' | 'leaderboards' | 'game' | 'missing';
+
+const STATIC_PAGES: Record<string, Page> = {
+  '/': 'landing',
+  '/rules': 'rules',
+  '/profile': 'profile',
+  '/leaderboards': 'leaderboards',
+};
+
+/** Minimal history router: `/`, `/rules`, `/profile`, `/leaderboards` and `/game/:roomId`. */
 class Router {
   path = $state(location.pathname);
 
@@ -11,11 +20,26 @@ class Router {
     return m?.[1] ?? null;
   }
 
+  get page(): Page {
+    if (this.gameId) return 'game';
+    const path = this.path.length > 1 ? this.path.replace(/\/$/, '') : this.path;
+    return STATIC_PAGES[path] ?? 'missing';
+  }
+
   go(path: string): void {
     if (path === location.pathname) return;
     history.pushState(null, '', path);
     this.path = path;
+    scrollTo(0, 0);
   }
+
+  /** Click handler for in-app `<a href>` links; leaves modified clicks to the browser. */
+  link = (e: MouseEvent): void => {
+    const a = e.currentTarget as HTMLAnchorElement;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target) return;
+    e.preventDefault();
+    this.go(a.pathname);
+  };
 }
 
 export const router = new Router();

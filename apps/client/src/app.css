@@ -1,46 +1,67 @@
+/*
+ * Theme: a tournament scoresheet. Light mode is manila paper with red and teal ink; dark mode is
+ * the graphite case of a chess clock with cream type and brass fittings. All colours live here.
+ */
 :root {
-  --bg: #f4f1ea;
-  --surface: #ffffff;
-  --surface-2: #ebe6db;
-  --text: #1d2433;
-  --muted: #6b7080;
-  --border: #d9d2c3;
-  --x: #e2603a;
-  --o: #2c8fd6;
-  --accent: #1d2433;
-  --accent-text: #ffffff;
-  --win: #f2c14e;
-  --danger: #d23c3c;
-  --cell: #fbf9f4;
-  --cell-hover: #f0ebe0;
-  --shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 6%);
-  --radius: 14px;
-  font-family:
-    'Inter',
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  --bg: #efe8d8;
+  --surface: #f7f2e6;
+  --surface-2: #e4dbc7;
+  --text: #1c1a16;
+  --muted: #5f574a;
+  --rule: #c4b89e;
+  --ink: #1c1a16;
+  --x: #b5321f;
+  --o: #1f6f78;
+  --accent: #1c1a16;
+  --accent-text: #efe8d8;
+  --live: #d9a521;
+  --win: #d9a521;
+  --danger: #9e2a1a;
+  --cell: var(--bg);
+  --cell-hover: #e7dfcc;
+  --grid: #1c1a16;
+  --shadow: 3px 3px 0 var(--ink);
+  --radius: 2px;
+
+  --font-display: 'Archivo', 'Arial Narrow', sans-serif;
+  --font-text: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --gutter: 16px;
+  --page: 1120px;
+
+  font-family: var(--font-text);
+  font-size: 17px;
+  line-height: 1.5;
   color: var(--text);
   background: var(--bg);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #12151c;
-    --surface: #1b1f29;
-    --surface-2: #252a36;
-    --text: #e9ecf2;
-    --muted: #9097a6;
-    --border: #2d3340;
-    --x: #ff8a5b;
-    --o: #5bc0ff;
-    --accent: #e9ecf2;
-    --accent-text: #12151c;
-    --cell: #20242f;
-    --cell-hover: #282d3a;
-    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 30%);
+    --bg: #1b1d1a;
+    --surface: #252822;
+    --surface-2: #30342d;
+    --text: #ece4d2;
+    --muted: #a59d8c;
+    --rule: #3d4239;
+    --ink: #000000;
+    --x: #e8765c;
+    --o: #5fb3b0;
+    --accent: #ece4d2;
+    --accent-text: #1b1d1a;
+    --live: #e0b23e;
+    --win: #e0b23e;
+    --danger: #f08a6e;
+    --cell: #21241f;
+    --cell-hover: #2b2e28;
+    --grid: #8f897a;
+  }
+}
+
+@media (min-width: 720px) {
+  :root {
+    --gutter: 32px;
   }
 }
 
@@ -59,21 +80,56 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-stretch: 72%;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
 button {
   font: inherit;
   color: inherit;
   cursor: pointer;
 }
 
+:focus-visible {
+  outline: 2px solid var(--live);
+  outline-offset: 2px;
+}
+
+/* Small-caps mono label: the scoresheet's printed field names. */
+.caps {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .btn {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 10px;
-  padding: 0.6rem 1.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
   font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1.5px solid var(--text);
+  background: transparent;
+  border-radius: var(--radius);
+  padding: 0.6rem 1rem;
   transition:
     background 120ms,
-    transform 80ms;
+    transform 80ms,
+    box-shadow 80ms;
 }
 
 .btn:hover:not(:disabled) {
@@ -81,11 +137,11 @@ button {
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translate(1px, 1px);
 }
 
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: default;
 }
 
@@ -93,23 +149,34 @@ button {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
+  box-shadow: var(--shadow);
 }
 
 .btn.primary:hover:not(:disabled) {
   background: var(--accent);
-  opacity: 0.88;
+  box-shadow: 1px 1px 0 var(--ink);
+  transform: translate(2px, 2px);
 }
 
 .btn.danger {
   color: var(--danger);
+  border-color: var(--danger);
 }
 
 .btn.danger.confirm {
   background: var(--danger);
-  border-color: var(--danger);
-  color: #fff;
+  color: var(--bg);
 }
 
 .tabular {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
 }

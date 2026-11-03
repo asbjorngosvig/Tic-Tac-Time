@@ -3,6 +3,7 @@
   import Board from '../components/Board.svelte';
   import Clock from '../components/Clock.svelte';
   import Countdown from '../components/Countdown.svelte';
+  import Piece from '../components/Piece.svelte';
   import ResultOverlay from '../components/ResultOverlay.svelte';
   import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
@@ -16,8 +17,9 @@
 
   const s = $derived(room.snapshot);
   const me = $derived(room.myMark);
-  const bottom = $derived<Mark>(me ?? 'X');
-  const top = $derived(other(bottom));
+  // Your face sits on the left of the clock; spectators see X on the left.
+  const left = $derived<Mark>(me ?? 'X');
+  const right = $derived(other(left));
   const playing = $derived(s?.phase === 'playing');
   const myTurn = $derived(playing && me !== null && s?.toMove === me);
   const mover = $derived(s ? s.players[s.toMove] : null);
@@ -62,9 +64,9 @@
     if (!s) return '';
     switch (s.phase) {
       case 'waiting':
-        return me ? 'Waiting for an opponent to join…' : 'Waiting for players…';
+        return me ? 'Waiting for an opponent' : 'Waiting for players';
       case 'countdown':
-        return me ? `Get ready — you play ${me}` : 'Game starting…';
+        return me ? `Get ready — you play ${me}` : 'Game starting';
       case 'playing':
         if (me === null) return `${s.toMove} to move`;
         return myTurn ? 'Your move' : "Opponent's move";
@@ -75,27 +77,32 @@
 </script>
 
 {#if room.error}
-  <div class="panel center">
-    <h2>Game not found</h2>
-    <p class="muted">{room.error}</p>
+  <div class="message">
+    <p class="caps">Room {roomId}</p>
+    <h1>Game not found</h1>
+    <p>{room.error}</p>
     <button class="btn primary" onclick={() => router.go('/')}>Back to start</button>
   </div>
 {:else if !s}
-  <div class="panel center muted">Joining game…</div>
+  <div class="message"><p class="caps">Joining game…</p></div>
 {:else}
   <div class="game">
-    <div class="column">
-      <Clock
-        mark={top}
-        player={s.players[top]}
-        label={labelFor(top)}
-        runningSince={runningSince(top)}
-        forfeitMs={s.forfeitMs}
-      />
+    <div class="play">
+      <div class="case">
+        {#each [left, right] as mark (mark)}
+          <Clock
+            {mark}
+            player={s.players[mark]}
+            label={labelFor(mark)}
+            runningSince={runningSince(mark)}
+            forfeitMs={s.forfeitMs}
+          />
+        {/each}
+      </div>
 
       <div class="status" class:mine={myTurn}>
         <span>{statusText}</span>
-        {#if room.role === 'spectator'}<span class="tag">Spectating</span>{/if}
+        {#if room.role === 'spectator'}<span class="tag caps">Spectating</span>{/if}
       </div>
 
       <div class="board-wrap">
@@ -125,68 +132,70 @@
           <div class="notice" role="alert">{room.notice}</div>
         {/if}
       </div>
-
-      <Clock
-        mark={bottom}
-        player={s.players[bottom]}
-        label={labelFor(bottom)}
-        runningSince={runningSince(bottom)}
-        forfeitMs={s.forfeitMs}
-      />
     </div>
 
-    <aside class="side">
+    <aside class="sheet" aria-label="Scoresheet">
+      <p class="caps sheet-head">Scoresheet <span class="room">Room {roomId}</span></p>
+
       {#if s.phase === 'waiting'}
-        <div class="panel">
-          <h3>Invite a friend</h3>
-          <p class="muted">Send this link. The first person to open it plays against you.</p>
+        <section class="invite">
+          <h2>Invite</h2>
+          <p>Send this link. The first person to open it plays you.</p>
           <div class="link">
             <input readonly value={link} onfocus={(e) => e.currentTarget.select()} />
-            <button class="btn" onclick={copyLink}>{copied ? 'Copied!' : 'Copy'}</button>
+            <button class="btn" onclick={copyLink}>{copied ? 'Copied' : 'Copy'}</button>
           </div>
-        </div>
+        </section>
       {/if}
 
-      <div class="panel stats">
-        <div>
-          <span class="k">Move</span>
-          <span class="v tabular">{s.phase === 'playing' ? moveNumber : '—'}</span>
-        </div>
-        <div>
-          <span class="k">Increment</span>
-          <span class="v tabular">{s.phase === 'playing' ? `+${increment / 1000}s` : '—'}</span>
-        </div>
-        <div>
-          <span class="k">To move</span>
-          <span class="v" data-mark={s.toMove}>{s.phase === 'playing' ? s.toMove : '—'}</span>
-        </div>
-      </div>
+      <table class="score">
+        <thead>
+          <tr><th class="caps">Move</th><th class="caps">Incr.</th><th class="caps">To move</th></tr
+          >
+        </thead>
+        <tbody>
+          <tr>
+            <td class="tabular">{playing ? moveNumber : '—'}</td>
+            <td class="tabular">{playing ? `+${increment / 1000}s` : '—'}</td>
+            <td>
+              {#if playing}
+                <span class="to-move"><Piece mark={s.toMove} /></span>
+                <span class="sr">{s.toMove}</span>
+              {:else}
+                —
+              {/if}
+            </td>
+          </tr>
+        </tbody>
+      </table>
 
       {#if playing && mover && mover.pieceCount >= MAX_PIECES}
-        <div class="panel oldest" role="status">
+        <p class="oldest" role="status">
           {#if myTurn}
             You have {MAX_PIECES} pieces — this move removes your <strong>oldest</strong> one.
           {:else}
             {labelFor(s.toMove)} has {MAX_PIECES} pieces — their oldest will vanish this move.
           {/if}
-        </div>
+        </p>
       {/if}
 
       {#if me && playing}
-        <button class="btn danger" class:confirm={confirmResign} onclick={resign}>
+        <button class="btn danger resign" class:confirm={confirmResign} onclick={resign}>
           {confirmResign ? 'Click again to resign' : 'Resign'}
         </button>
       {/if}
 
-      <details class="panel rules">
-        <summary>Rules</summary>
-        <ul>
+      <details class="rules">
+        <summary class="caps">Rules in brief</summary>
+        <ol>
           <li>Three in a row wins. X moves first.</li>
           <li>10 s each. Your clock only runs on your turn.</li>
           <li>After your move: +2 s (your moves 1–10), +1 s (11–30), then +0.</li>
           <li>Max 3 pieces each — a 4th removes your oldest. You can't place on it.</li>
           <li>Clock at zero, resigning, or leaving for 30 s loses.</li>
-        </ul>
+        </ol>
+        <!-- New tab: leaving this page would leave the room. -->
+        <a href="/rules" target="_blank" rel="noopener">Full rules, with diagrams →</a>
       </details>
     </aside>
   </div>
@@ -195,37 +204,60 @@
 <style>
   .game {
     display: grid;
-    grid-template-columns: minmax(0, 460px) minmax(220px, 300px);
-    gap: 1.5rem;
-    justify-content: center;
-    align-items: start;
-    padding-top: 0.5rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+    padding-top: 2.25rem;
   }
 
-  @media (max-width: 760px) {
+  @media (min-width: 820px) {
     .game {
-      grid-template-columns: minmax(0, 460px);
+      grid-template-columns: minmax(0, 480px) minmax(240px, 320px);
+      column-gap: 3.5rem;
+      padding-top: 2.75rem;
+    }
+    .sheet {
+      border-left: 1px solid var(--rule);
+      padding-left: 2rem;
     }
   }
 
-  .column {
+  .play {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 1rem;
+    width: 100%;
+    max-width: 480px;
+  }
+
+  /* The chess clock body; each face's plunger pokes out of the top edge. */
+  .case {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 14px;
+    padding: 12px;
+    background: var(--surface);
+    border: 2px solid var(--text);
+    box-shadow: var(--shadow);
   }
 
   .board-wrap {
     position: relative;
+    margin-top: 0.25rem;
   }
 
   .status {
     display: flex;
-    justify-content: center;
     align-items: center;
-    gap: 0.5rem;
-    font-weight: 600;
+    gap: 0.75rem;
+    min-height: 1.75rem;
+    font-family: var(--font-display);
+    font-stretch: 72%;
+    font-size: 1.5rem;
+    font-weight: 800;
+    line-height: 1;
+    text-transform: uppercase;
     color: var(--muted);
-    min-height: 1.5rem;
   }
 
   .status.mine {
@@ -233,123 +265,167 @@
   }
 
   .tag {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    background: var(--surface-2);
-    padding: 0.15rem 0.5rem;
-    border-radius: 999px;
+    border: 1px solid var(--rule);
+    padding: 0.15rem 0.4rem;
   }
 
-  .side {
+  .sheet {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 1.25rem;
   }
 
-  .panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1rem 1.1rem;
-    box-shadow: var(--shadow);
+  .sheet-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid var(--text);
   }
 
-  .panel h3 {
-    margin: 0 0 0.35rem;
-    font-size: 1rem;
+  .room {
+    letter-spacing: 0.04em;
+    text-transform: none;
   }
 
-  .panel p {
+  .invite h2 {
+    font-size: 1.6rem;
+    text-transform: uppercase;
+    margin-bottom: 0.35rem;
+  }
+
+  .invite p {
     margin: 0 0 0.75rem;
-  }
-
-  .center {
-    max-width: 420px;
-    margin: 4rem auto;
-    text-align: center;
-  }
-
-  .muted {
-    color: var(--muted);
   }
 
   .link {
     display: flex;
-    gap: 0.5rem;
   }
 
   .link input {
     flex: 1;
     min-width: 0;
-    font: inherit;
-    font-size: 0.85rem;
-    padding: 0.5rem 0.6rem;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--cell);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    padding: 0.55rem 0.6rem;
+    border: 1.5px solid var(--text);
+    border-right: none;
+    border-radius: 0;
+    background: var(--surface);
     color: var(--text);
   }
 
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    text-align: center;
-    padding: 0.8rem 0.5rem;
+  .score {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
   }
 
-  .k {
-    display: block;
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--muted);
+  .score th {
+    text-align: left;
+    font-weight: 500;
+    padding: 0 0 0.3rem;
+    border-bottom: 1px solid var(--rule);
   }
 
-  .v {
-    font-size: 1.35rem;
-    font-weight: 700;
+  .score td {
+    height: 3rem;
+    padding: 0.45rem 0 0.35rem;
+    font-size: 1.6rem;
+    font-weight: 600;
+    border-bottom: 1px solid var(--rule);
   }
 
-  .v[data-mark='X'] {
-    color: var(--x);
+  .score th + th,
+  .score td + td {
+    padding-left: 0.75rem;
+    border-left: 1px solid var(--rule);
   }
 
-  .v[data-mark='O'] {
-    color: var(--o);
+  .to-move {
+    display: inline-block;
+    width: 1.6rem;
+    height: 1.6rem;
+    vertical-align: middle;
+  }
+
+  .to-move :global(.piece) {
+    stroke-width: 14;
+  }
+
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .oldest {
-    font-size: 0.9rem;
+    margin: 0;
+    padding: 0.6rem 0.8rem;
+    border-left: 4px solid var(--live);
+    background: color-mix(in srgb, var(--live) 14%, transparent);
     line-height: 1.4;
-    border-color: color-mix(in srgb, var(--win) 60%, var(--border));
-    background: color-mix(in srgb, var(--win) 12%, var(--surface));
+  }
+
+  .resign {
+    align-self: flex-start;
   }
 
   .rules summary {
     cursor: pointer;
-    font-weight: 600;
+    color: var(--text);
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--rule);
   }
 
-  .rules ul {
-    margin: 0.6rem 0 0;
-    padding-left: 1.1rem;
-    color: var(--muted);
-    font-size: 0.88rem;
-    line-height: 1.5;
+  .rules ol {
+    margin: 0.25rem 0 0.75rem;
+    padding-left: 1.3rem;
+    font-size: 0.95rem;
+    line-height: 1.45;
+  }
+
+  .rules li {
+    margin-bottom: 0.25rem;
+  }
+
+  .rules a {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    text-underline-offset: 3px;
+  }
+
+  .message {
+    max-width: 30rem;
+    padding: 4rem 0;
+  }
+
+  .message h1 {
+    font-size: clamp(2.6rem, 9vw, 4rem);
+    font-weight: 900;
+    text-transform: uppercase;
+    margin: 0.5rem 0 1rem;
+  }
+
+  .message p:not(.caps) {
+    margin: 0 0 1.5rem;
   }
 
   .notice {
     position: absolute;
-    left: 50%;
+    left: 12px;
     bottom: 12px;
-    transform: translateX(-50%);
+    z-index: 4;
+    padding: 0.4rem 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-weight: 600;
     background: var(--accent);
     color: var(--accent-text);
-    padding: 0.4rem 0.85rem;
-    border-radius: 999px;
-    font-size: 0.85rem;
-    font-weight: 600;
-    z-index: 4;
+    box-shadow: 3px 3px 0 var(--live);
   }
 </style>

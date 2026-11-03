@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Cell, LastMove, Mark } from '@ttt/shared';
+  import Piece from './Piece.svelte';
 
   interface Props {
     board: Cell[];
@@ -14,18 +15,6 @@
   let { board, playable, lastMove, moveKey, winLine, onMove }: Props = $props();
 </script>
 
-{#snippet piece(mark: Mark)}
-  {#if mark === 'X'}
-    <svg viewBox="0 0 100 100" class="piece x" aria-hidden="true">
-      <path d="M24 24 L76 76 M76 24 L24 76" />
-    </svg>
-  {:else}
-    <svg viewBox="0 0 100 100" class="piece o" aria-hidden="true">
-      <circle cx="50" cy="50" r="27" />
-    </svg>
-  {/if}
-{/snippet}
-
 <div class="board" class:interactive={playable !== null} role="grid" aria-label="Board">
   {#each board as cell, i (i)}
     {@const winning = winLine?.includes(i) ?? false}
@@ -39,31 +28,29 @@
       {#if cell}
         {#key lastMove?.cell === i ? moveKey : -1}
           <span class="placed" class:fresh={lastMove?.cell === i && moveKey > 0}>
-            {@render piece(cell)}
+            <Piece mark={cell} />
           </span>
         {/key}
       {:else if lastMove?.removed === i && moveKey > 0}
         {#key moveKey}
-          <span class="ghost">{@render piece(lastMove.by)}</span>
+          <span class="ghost"><Piece mark={lastMove.by} /></span>
         {/key}
       {:else if playable}
-        <span class="preview">{@render piece(playable)}</span>
+        <span class="preview"><Piece mark={playable} /></span>
       {/if}
     </button>
   {/each}
 </div>
 
 <style>
+  /* Drawn like a hash on paper: ink lines between the squares, no outer frame. */
   .board {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    width: min(100%, 420px);
+    gap: 3px;
+    width: 100%;
     aspect-ratio: 1;
-    margin: 0 auto;
-    padding: 8px;
-    background: var(--surface-2);
-    border-radius: 18px;
+    background: var(--grid);
   }
 
   .cell {
@@ -71,7 +58,7 @@
     display: grid;
     place-items: center;
     border: none;
-    border-radius: 12px;
+    border-radius: 0;
     background: var(--cell);
     padding: 0;
     cursor: default;
@@ -91,31 +78,15 @@
   }
 
   .cell.winning {
-    background: color-mix(in srgb, var(--win) 35%, var(--cell));
+    background: color-mix(in srgb, var(--win) 38%, var(--cell));
   }
 
   .placed,
   .ghost,
   .preview {
     position: absolute;
-    inset: 12%;
+    inset: 14%;
     display: grid;
-  }
-
-  .piece {
-    width: 100%;
-    height: 100%;
-    fill: none;
-    stroke-width: 11;
-    stroke-linecap: round;
-  }
-
-  .piece.x {
-    stroke: var(--x);
-  }
-
-  .piece.o {
-    stroke: var(--o);
   }
 
   .preview {
@@ -124,7 +95,7 @@
   }
 
   .cell:hover .preview {
-    opacity: 0.18;
+    opacity: 0.2;
   }
 
   .fresh {
