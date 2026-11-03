@@ -1,0 +1,143 @@
+# Tic Tac Time — context for Claude
+
+Real-time two-player online tic-tac-toe with chess clocks and a rolling 3-piece limit.
+TypeScript monorepo (pnpm workspaces): pure shared game logic, a Socket.IO server that has the
+final say on game state, and a Svelte 5 client. See `README.md` for setup and the full message
+list.
+
+## Game rules (source of truth — implement exactly)
+
+1. 3×3 board, X and O, X moves first. Three in a row wins (8 lines).
+2. Chess clocks: 10.0 s each. Only the mover's clock runs. After a move: stop the clock, add the
+   increment, start the opponent's clock.
+3. Increment by the **player's own** move number (X's 10th move = move 10, regardless of O):
+   moves 1–10 → +2 s, 11–30 → +1 s, 31+ → +0 s. (The original spec said "global", but the user's
+   clarification overrides it: count per player.)
+4. Max 3 pieces per player. Placing a 4th removes that player's oldest piece as part of the move.
+5. Clock reaching 0 → immediate loss.
+
+How a move is resolved, in order: (a) check the target cell is empty (**the oldest piece still
+counts as occupied**, so you can't place on the piece about to vanish) → (b) remove the oldest
+piece if the player has 3 → (c) place → (d) check for a win → (e) if there is no win, add the
+increment and switch turns. **No increment on a winning move.** No draws. A game ends only by a
+line, timeout, resignation, or abandonment (30 s disconnected).
+
+**The UI must never show which piece is a player's oldest.** The server also never sends
+placement order to clients (only cell contents and `pieceCount`), so it can't be read from
+devtools either. Keep it that way.
+
+## Layout
+
+```
+packages/shared/src/
+  rules.ts      Mark/Cell types, WIN_LINES, findWin, incrementForMove, constants
+  game.ts       GameState + pure functions: createGame, applyMove, checkTimeout, resign, abandon,
+                remainingAt, msUntilTimeout. No I/O, no timers, no Date.now(): time is a parameter.
+  protocol.ts   zod schemas for client→server payloads, Snapshot/PlayerView types, ErrorCode,
+                typed ClientToServerEvents / ServerToClientEvents
+  *.test.ts     Vitest unit tests
+apps/server/src/
+  index.ts      entry: reads --port / PORT / HOST / STATIC_DIR, friendly EADDRINUSE message
+  app.ts        createApp(): http server + sirv (serves the built client with a fallback for page
+                routes) + Socket.IO + /healthz
+  clock.ts      Clock interface; createSystemClock(); ManualClock (fake time for tests)
+  room.ts       Room: seats/tokens, phases (waiting→countdown→playing→ended), turn timer,
+                30 s forfeit timer, rematch (swaps X/O), snapshot(), isExpired()
+  roomManager.ts  create/get rooms, sweep expired rooms every 30 s. Doesn't depend on
+                Socket.IO (so a quick-match queue can call create() later)
+  socket.ts     event handlers; `handler()` wrapper validates with zod and always replies via
+                the ack; ignores events with no ack callback
+  test/         helpers.ts (harness: real server + real socket.io-client + ManualClock),
+                game.int.test.ts
+apps/client/src/
+  main.ts, App.svelte (header, mute toggle, small hand-written router), app.css (theme tokens,
+                light/dark)
+  routes/       Landing.svelte (Create game), Game.svelte (board, clocks, stats, resign, invite)
+  components/   Board, Clock (redraws every animation frame, tenths under 10 s), Countdown,
+                ResultOverlay
+  lib/          socket.ts (one shared socket), room.svelte.ts (state store; rejoins on reconnect;
+                triggers sounds), timeSync.ts (5 pings, keep the lowest-round-trip sample, estimate
+                server-clock offset), session.ts (token in localStorage, read once per page load),
+                sound.ts (Web Audio synthesized move/removal/end sounds; optional
+                public/sounds/move.mp3 / capture.mp3 override), router.svelte.ts, format.ts
+```
+
+## Architecture rules
+
+- **The server decides everything.** Clients only send intents (`game:move {cell}`,
+  `game:resign`, `rematch:request`). The server validates, applies the shared logic, and
+  broadcasts a full `room:state` snapshot on every change (`seq` only ever increases; the client
+  drops older snapshots).
+- **The server owns the clocks:** it stores `remainingMs` per player plus `turnStartedAt`, and
+  computes elapsed time itself. A server timer flags the mover at exactly 0, so going silent
+  can't stall a game. `applyMove` checks for a timeout first, so a move that arrives late is
+  rejected with `GAME_OVER`.
+- **The client clock is cosmetic:** displayed time = `remainingMs − (serverNow() −
+  turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
+- **Seats:** the first two distinct session tokens get p1/p2; everyone after that is a spectator.
+  Joining again with the same token reclaims the seat. A disconnected player's clock keeps
+  running, and they forfeit after 30 s (`abandon`).
+- **Colours:** X is random in game 1 (`pickFirstX` room option) and swaps on every rematch. Both
+  players must request a rematch.
+- **Cleanup:** a room is deleted 60 s after both players have left (when not mid-game), or after
+  10 min of inactivity. Rooms are in memory only, so run a single process.
+- Every client→server event uses a Socket.IO ack: `{ ok: true, ... } | { ok: false, error }`.
+
+## Commands
+
+```bash
+pnpm install
+pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
+pnpm test           # Vitest projects: shared + server (49 tests)
+pnpm typecheck      # tsc for shared/server, svelte-check for client
+pnpm lint           # ESLint 10 flat config (eslint.config.js)
+pnpm format         # Prettier (+ svelte plugin); format:check in CI
+pnpm build && pnpm start   # production: one Node process serving client + Socket.IO on $PORT
+```
+
+Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
+
+## Conventions
+
+- Strict TypeScript everywhere (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`): use
+  `import type` for type-only imports. Relative imports inside shared/server use the `.js`
+  extension; the client imports `lib/*` without one.
+- `@ttt/shared` ships TypeScript source (no build step). Vite and tsx consume it directly, and
+  tsup bundles it into `apps/server/dist` (`noExternal`).
+- Game logic belongs in `packages/shared` as pure functions with tests. `Room` handles only
+  orchestration and timers.
+- Server tests: drive time with `h.clock.advance(ms)` (ManualClock). **Don't use
+  `vi.useFakeTimers()`**: it freezes Socket.IO's own heartbeat and network timers. Use
+  `client.waitFor(pred)` to wait for broadcasts. Room options (e.g. `initialClockMs`,
+  `forfeitMs`) can be overridden with `createHarness({...})`.
+- Client state uses Svelte 5 runes (`$state`, `$derived`, `$effect`) in `.svelte.ts` classes.
+- Prettier: single quotes, semicolons, width 100, trailing commas.
+
+## Gotchas
+
+- pnpm was installed with `npm i -g pnpm@10` because corepack fails on this machine (EPERM plus
+  outdated signing keys).
+- TypeScript is pinned to `~6.0` because typescript-eslint doesn't support TS 7 yet.
+- `esbuild` is allowed to run its install script via `onlyBuiltDependencies` in
+  `pnpm-workspace.yaml`.
+- The dev server port is pinned with `--port 3000` (which overrides `PORT`) because preview
+  tools set `PORT`. In production it reads `PORT`.
+- `EADDRINUSE` on 3000/5173 means another `pnpm dev` is still running somewhere.
+- Changing server code in dev restarts it (tsx watch), and **all rooms are lost**, so open game
+  links show "Game not found". Create a new game.
+- Tabs in the same browser share the localStorage token, so they're the same player. Test with
+  a second browser or a private window.
+- Background tabs pause `requestAnimationFrame`, so their clock display freezes until the tab is
+  visible again. That's expected; the server keeps timing correctly.
+- Don't bundle chess.com/lichess sound files (copyright). Sounds are synthesized in
+  `lib/sound.ts`.
+
+## Status
+
+The MVP is complete and verified: unit and integration tests pass, lint, format and type checks
+are clean, and it's been played in a browser on both the dev and production builds (create/join
+by link, countdown, moves, removal, increments, timeout, resign, rematch with colour swap,
+reconnect after a refresh, spectators).
+
+Out of scope for now: accounts, ratings, public matchmaking, chat. A quick-match queue would
+pair two sockets → `rooms.create()` → send both players the room id.

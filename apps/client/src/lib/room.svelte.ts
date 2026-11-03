@@ -1,0 +1,117 @@
+import type { ErrorCode, Mark, Role, Snapshot } from '@ttt/shared';
+import { getSessionToken } from './session';
+import { socket } from './socket';
+import { play } from './sound';
+import { syncClock } from './timeSync';
+
+const ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
+  ROOM_NOT_FOUND: 'This game does not exist or has expired.',
+  NOT_YOUR_TURN: 'Not your turn.',
+  OCCUPIED: 'That square is taken.',
+  GAME_OVER: 'The game is over.',
+};
+
+function totalMoves(s: Snapshot): number {
+  return s.players.X.movesMade + s.players.O.movesMade;
+}
+
+/** Client-side view of the current room. Holds only what the server last sent. */
+class RoomStore {
+  snapshot = $state<Snapshot | null>(null);
+  role = $state<Role | null>(null);
+  error = $state<string | null>(null);
+  connected = $state(socket.connected);
+  /** Bumped on each move so the board can animate the placed / removed pieces. */
+  moveKey = $state(0);
+
+  private roomId: string | null = null;
+
+  constructor() {
+    socket.on('connect', () => {
+      this.connected = true;
+      void syncClock();
+      if (this.roomId) void this.sendJoin(this.roomId);
+    });
+    socket.on('disconnect', () => {
+      this.connected = false;
+    });
+    socket.on('room:state', (s) => this.apply(s, true));
+  }
+
+  get myMark(): Mark | null {
+    const s = this.snapshot;
+    if (!s || !this.role || this.role === 'spectator') return null;
+    return s.players.X.seat === this.role ? 'X' : 'O';
+  }
+
+  join(roomId: string): void {
+    this.roomId = roomId;
+    this.snapshot = null;
+    this.role = null;
+    this.error = null;
+    if (socket.connected) void this.sendJoin(roomId);
+  }
+
+  leave(): void {
+    this.roomId = null;
+    this.snapshot = null;
+    this.role = null;
+  }
+
+  private async sendJoin(roomId: string): Promise<void> {
+    const res = await socket.emitWithAck('room:join', { roomId, token: getSessionToken() });
+    if (this.roomId !== roomId) return;
+    if (!res.ok) {
+      this.error = ERROR_TEXT[res.error] ?? 'Could not join the game.';
+      return;
+    }
+    this.role = res.role;
+    this.apply(res.snapshot, false);
+  }
+
+  private apply(next: Snapshot, live: boolean): void {
+    if (next.roomId !== this.roomId) return;
+    const prev = this.snapshot;
+    if (prev && next.seq < prev.seq) return; // stale (ack raced a broadcast)
+    this.snapshot = next;
+
+    if (!live || !prev || prev.gameNumber !== next.gameNumber) return;
+    if (totalMoves(next) > totalMoves(prev) && next.lastMove) {
+      this.moveKey += 1;
+      play(next.lastMove.removed !== null ? 'capture' : 'move');
+    }
+    if (prev.phase !== 'ended' && next.phase === 'ended') {
+      setTimeout(() => play('end'), 150);
+    }
+  }
+
+  private async command(event: 'game:resign' | 'rematch:request'): Promise<void> {
+    const res = await socket.emitWithAck(event, {});
+    if (!res.ok) this.flash(ERROR_TEXT[res.error] ?? res.error);
+  }
+
+  async move(cell: number): Promise<void> {
+    const res = await socket.emitWithAck('game:move', { cell });
+    if (!res.ok) this.flash(ERROR_TEXT[res.error] ?? res.error);
+  }
+
+  resign = (): Promise<void> => this.command('game:resign');
+  rematch = (): Promise<void> => this.command('rematch:request');
+
+  private flashTimer: ReturnType<typeof setTimeout> | undefined;
+  notice = $state<string | null>(null);
+
+  private flash(msg: string): void {
+    this.notice = msg;
+    clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => (this.notice = null), 1800);
+  }
+}
+
+export const room = new RoomStore();
+
+export async function createRoom(): Promise<string> {
+  const res = await socket.timeout(5000).emitWithAck('room:create', {});
+  if (!res.ok) throw new Error(res.error);
+  return res.roomId;
+}

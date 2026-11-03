@@ -1,0 +1,124 @@
+import type { Server, Socket } from 'socket.io';
+import type { z } from 'zod';
+import {
+  emptySchema,
+  joinRoomSchema,
+  moveSchema,
+  pingSchema,
+  type Ack,
+  type ClientToServerEvents,
+  type Role,
+  type ServerToClientEvents,
+} from '@ttt/shared';
+import type { Clock } from './clock.js';
+import type { Room } from './room.js';
+import type { RoomManager } from './roomManager.js';
+
+interface SocketData {
+  roomId: string | null;
+  role: Role | null;
+}
+
+export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, object, SocketData>;
+type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, object, SocketData>;
+
+/**
+ * Wraps a handler so it validates the payload and always answers through the ack.
+ * Malformed messages (bad payload, missing ack callback) never reach game logic.
+ */
+function handler<S extends z.ZodType, R extends Ack<object>>(
+  schema: S,
+  fn: (payload: z.infer<S>) => R,
+) {
+  return (payload: unknown, ack: unknown): void => {
+    if (typeof ack !== 'function') return;
+    const reply = ack as (res: R | Ack) => void;
+    const parsed = schema.safeParse(payload);
+    if (!parsed.success) {
+      reply({ ok: false, error: 'INVALID_PAYLOAD' });
+      return;
+    }
+    try {
+      reply(fn(parsed.data));
+    } catch (err) {
+      console.error('handler error', err);
+      reply({ ok: false, error: 'INVALID_PAYLOAD' });
+    }
+  };
+}
+
+export function attachSocketHandlers(io: GameServer, rooms: RoomManager, clock: Clock): void {
+  rooms.onRoomCreated = (room: Room) => {
+    room.onChange = () => io.to(room.id).emit('room:state', room.snapshot());
+  };
+
+  io.on('connection', (socket: GameSocket) => {
+    socket.data.roomId = null;
+    socket.data.role = null;
+
+    const currentRoom = (): Room | undefined =>
+      socket.data.roomId ? rooms.get(socket.data.roomId) : undefined;
+
+    const leaveCurrent = (): void => {
+      const room = currentRoom();
+      const role = socket.data.role;
+      if (room) {
+        void socket.leave(room.id);
+        if (role && role !== 'spectator') room.disconnect(role);
+      }
+      socket.data.roomId = null;
+      socket.data.role = null;
+    };
+
+    /** Runs `fn` with the caller's room and seat, rejecting spectators and strangers. */
+    const asPlayer = (fn: (room: Room, seat: 'p1' | 'p2') => Ack): Ack => {
+      const room = currentRoom();
+      if (!room) return { ok: false, error: 'NOT_IN_ROOM' };
+      const role = socket.data.role;
+      if (role !== 'p1' && role !== 'p2') return { ok: false, error: 'NOT_A_PLAYER' };
+      return fn(room, role);
+    };
+
+    socket.on(
+      'room:create',
+      handler(emptySchema, () => ({ ok: true as const, roomId: rooms.create().id })),
+    );
+
+    socket.on(
+      'room:join',
+      handler(joinRoomSchema, ({ roomId, token }) => {
+        const room = rooms.get(roomId);
+        if (!room) return { ok: false as const, error: 'ROOM_NOT_FOUND' as const };
+        leaveCurrent();
+        const role = room.claim(token);
+        socket.data.roomId = room.id;
+        socket.data.role = role;
+        void socket.join(room.id);
+        if (role !== 'spectator') room.connect(role);
+        return { ok: true as const, role, snapshot: room.snapshot() };
+      }),
+    );
+
+    socket.on(
+      'game:move',
+      handler(moveSchema, ({ cell }) => asPlayer((room, seat) => room.move(seat, cell))),
+    );
+
+    socket.on(
+      'game:resign',
+      handler(emptySchema, () => asPlayer((room, seat) => room.resign(seat))),
+    );
+
+    socket.on(
+      'rematch:request',
+      handler(emptySchema, () => asPlayer((room, seat) => room.requestRematch(seat))),
+    );
+
+    socket.on(
+      'time:ping',
+      handler(pingSchema, ({ t0 }) => ({ ok: true as const, t0, serverNow: clock.now() })),
+    );
+
+    socket.on('disconnect', () => leaveCurrent());
+  });
+}

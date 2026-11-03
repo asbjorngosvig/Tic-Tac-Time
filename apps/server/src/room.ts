@@ -1,0 +1,305 @@
+import {
+  INITIAL_CLOCK_MS,
+  abandon,
+  applyMove,
+  checkTimeout,
+  createGame,
+  msUntilTimeout,
+  other,
+  resign,
+  type Ack,
+  type GameState,
+  type Mark,
+  type PlayerView,
+  type Role,
+  type Seat,
+  type Snapshot,
+} from '@ttt/shared';
+import type { Clock, TimerHandle } from './clock.js';
+
+export interface RoomOptions {
+  initialClockMs: number;
+  countdownMs: number;
+  /** A disconnected player forfeits after this long during a game. */
+  forfeitMs: number;
+  /** Delete the room this long after no players are connected (outside a running game). */
+  emptyGraceMs: number;
+  /** Delete the room after this long without any activity (outside a running game). */
+  inactivityMs: number;
+  /** Returns true if p1 should play X in the first game. */
+  pickFirstX: () => boolean;
+}
+
+export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
+  initialClockMs: INITIAL_CLOCK_MS,
+  countdownMs: 3000,
+  forfeitMs: 30_000,
+  emptyGraceMs: 60_000,
+  inactivityMs: 10 * 60_000,
+  pickFirstX: () => Math.random() < 0.5,
+};
+
+interface SeatState {
+  token: string;
+  connections: number;
+  forfeitTimer: TimerHandle | null;
+  disconnectedAt: number | null;
+}
+
+const SEATS: readonly Seat[] = ['p1', 'p2'];
+
+export class Room {
+  private seats: Record<Seat, SeatState | null> = { p1: null, p2: null };
+  private markOf: Record<Seat, Mark>;
+  private phase: Snapshot['phase'] = 'waiting';
+  private game: GameState | null = null;
+  private countdownEndsAt: number | null = null;
+  private rematch: Record<Seat, boolean> = { p1: false, p2: false };
+  private seq = 0;
+  private gameNumber = 0;
+  private lastActivity: number;
+  private emptySince: number | null;
+  private countdownTimer: TimerHandle | null = null;
+  private turnTimer: TimerHandle | null = null;
+
+  /** Called whenever the public state changes; the transport broadcasts a snapshot. */
+  onChange: () => void = () => {};
+
+  constructor(
+    readonly id: string,
+    private readonly clock: Clock,
+    private readonly opts: RoomOptions = DEFAULT_ROOM_OPTIONS,
+  ) {
+    this.markOf = opts.pickFirstX() ? { p1: 'X', p2: 'O' } : { p1: 'O', p2: 'X' };
+    this.lastActivity = clock.now();
+    this.emptySince = clock.now();
+  }
+
+  // -------------------------------------------------------------------------
+  // Membership
+  // -------------------------------------------------------------------------
+
+  /** Resolves a token to a role, claiming a free seat if the token is new. */
+  claim(token: string): Role {
+    for (const seat of SEATS) if (this.seats[seat]?.token === token) return seat;
+    for (const seat of SEATS) {
+      if (!this.seats[seat]) {
+        this.seats[seat] = { token, connections: 0, forfeitTimer: null, disconnectedAt: null };
+        return seat;
+      }
+    }
+    return 'spectator';
+  }
+
+  connect(seat: Seat): void {
+    const s = this.seats[seat];
+    if (!s) return;
+    s.connections += 1;
+    this.touch();
+    this.emptySince = null;
+    if (s.connections === 1) {
+      this.clock.clearTimeout(s.forfeitTimer);
+      s.forfeitTimer = null;
+      s.disconnectedAt = null;
+      this.maybeStartCountdown();
+      this.changed();
+    }
+  }
+
+  disconnect(seat: Seat): void {
+    const s = this.seats[seat];
+    if (!s || s.connections === 0) return;
+    s.connections -= 1;
+    if (s.connections > 0) return;
+    this.touch();
+    if (this.phase === 'countdown') {
+      this.clock.clearTimeout(this.countdownTimer);
+      this.countdownTimer = null;
+      this.countdownEndsAt = null;
+      this.phase = 'waiting';
+    } else if (this.phase === 'playing') {
+      s.forfeitTimer = this.clock.setTimeout(() => this.forfeit(seat), this.opts.forfeitMs);
+      s.disconnectedAt = this.clock.now();
+    }
+    if (!this.anyPlayerConnected()) this.emptySince = this.clock.now();
+    this.changed();
+  }
+
+  private isConnected(seat: Seat): boolean {
+    return (this.seats[seat]?.connections ?? 0) > 0;
+  }
+
+  private anyPlayerConnected(): boolean {
+    return SEATS.some((s) => this.isConnected(s));
+  }
+
+  // -------------------------------------------------------------------------
+  // Game flow
+  // -------------------------------------------------------------------------
+
+  private maybeStartCountdown(): void {
+    if (this.phase !== 'waiting' || !SEATS.every((s) => this.isConnected(s))) return;
+    this.phase = 'countdown';
+    this.countdownEndsAt = this.clock.now() + this.opts.countdownMs;
+    this.countdownTimer = this.clock.setTimeout(() => this.startGame(), this.opts.countdownMs);
+  }
+
+  private startGame(): void {
+    this.countdownTimer = null;
+    this.countdownEndsAt = null;
+    this.game = createGame(this.clock.now(), this.opts.initialClockMs);
+    this.gameNumber += 1;
+    this.phase = 'playing';
+    this.rematch = { p1: false, p2: false };
+    this.touch();
+    this.scheduleTurnTimer();
+    this.changed();
+  }
+
+  private scheduleTurnTimer(): void {
+    this.clock.clearTimeout(this.turnTimer);
+    this.turnTimer = null;
+    if (!this.game) return;
+    const ms = msUntilTimeout(this.game, this.clock.now());
+    if (ms === null) return;
+    this.turnTimer = this.clock.setTimeout(() => this.onTurnTimer(), ms);
+  }
+
+  private onTurnTimer(): void {
+    this.turnTimer = null;
+    if (!this.game) return;
+    this.setGame(checkTimeout(this.game, this.clock.now()));
+  }
+
+  private forfeit(seat: Seat): void {
+    const s = this.seats[seat];
+    if (s) s.forfeitTimer = null;
+    if (!this.game || this.phase !== 'playing') return;
+    this.setGame(abandon(this.game, this.markOf[seat], this.clock.now()));
+  }
+
+  /** Installs a new game state, ending the game or rescheduling the flag timer as needed. */
+  private setGame(next: GameState): void {
+    const changed = next !== this.game;
+    this.game = next;
+    if (next.status === 'ended') {
+      this.phase = 'ended';
+      this.clock.clearTimeout(this.turnTimer);
+      this.turnTimer = null;
+      for (const seat of SEATS) {
+        const s = this.seats[seat];
+        if (s) {
+          this.clock.clearTimeout(s.forfeitTimer);
+          s.forfeitTimer = null;
+          s.disconnectedAt = null;
+        }
+      }
+      if (!this.anyPlayerConnected()) this.emptySince = this.clock.now();
+    } else {
+      this.scheduleTurnTimer();
+    }
+    if (changed) this.changed();
+  }
+
+  move(seat: Seat, cell: number): Ack {
+    this.touch();
+    if (!this.game || this.phase === 'waiting' || this.phase === 'countdown') {
+      return { ok: false, error: 'NOT_PLAYING' };
+    }
+    const out = applyMove(this.game, this.markOf[seat], cell, this.clock.now());
+    this.setGame(out.state);
+    return out.ok ? { ok: true } : { ok: false, error: out.error };
+  }
+
+  resign(seat: Seat): Ack {
+    this.touch();
+    if (!this.game || this.phase !== 'playing') return { ok: false, error: 'NOT_PLAYING' };
+    const settled = checkTimeout(this.game, this.clock.now());
+    if (settled.status === 'ended') {
+      this.setGame(settled);
+      return { ok: false, error: 'GAME_OVER' };
+    }
+    this.setGame(resign(settled, this.markOf[seat], this.clock.now()));
+    return { ok: true };
+  }
+
+  requestRematch(seat: Seat): Ack {
+    this.touch();
+    if (this.phase !== 'ended') return { ok: false, error: 'NOT_ENDED' };
+    this.rematch[seat] = true;
+    if (this.rematch.p1 && this.rematch.p2) {
+      this.markOf = { p1: other(this.markOf.p1), p2: other(this.markOf.p2) };
+      this.game = null;
+      this.phase = 'waiting';
+      this.rematch = { p1: false, p2: false };
+      this.maybeStartCountdown();
+    }
+    this.changed();
+    return { ok: true };
+  }
+
+  // -------------------------------------------------------------------------
+  // Lifecycle & views
+  // -------------------------------------------------------------------------
+
+  private touch(): void {
+    this.lastActivity = this.clock.now();
+  }
+
+  private changed(): void {
+    this.seq += 1;
+    this.onChange();
+  }
+
+  /** True when the room can be deleted. A running game is never expired (timers will end it). */
+  isExpired(now: number): boolean {
+    if (this.phase === 'playing' || this.phase === 'countdown') return false;
+    if (this.emptySince !== null && now - this.emptySince >= this.opts.emptyGraceMs) {
+      // A freshly created room that nobody has joined yet gets the full inactivity window.
+      const everJoined = SEATS.some((s) => this.seats[s] !== null);
+      if (everJoined) return true;
+    }
+    return now - this.lastActivity >= this.opts.inactivityMs;
+  }
+
+  dispose(): void {
+    this.clock.clearTimeout(this.countdownTimer);
+    this.clock.clearTimeout(this.turnTimer);
+    for (const seat of SEATS) this.clock.clearTimeout(this.seats[seat]?.forfeitTimer);
+    this.onChange = () => {};
+  }
+
+  snapshot(): Snapshot {
+    const seatOf = (mark: Mark): Seat => (this.markOf.p1 === mark ? 'p1' : 'p2');
+    const view = (mark: Mark): PlayerView => {
+      const seat = seatOf(mark);
+      const p = this.game?.players[mark];
+      return {
+        seat,
+        joined: this.seats[seat] !== null,
+        connected: this.isConnected(seat),
+        disconnectedAt: this.seats[seat]?.disconnectedAt ?? null,
+        remainingMs: p?.remainingMs ?? this.opts.initialClockMs,
+        movesMade: p?.movesMade ?? 0,
+        pieceCount: p?.pieces.length ?? 0,
+      };
+    };
+    const g = this.game;
+    return {
+      roomId: this.id,
+      seq: this.seq,
+      serverNow: this.clock.now(),
+      phase: this.phase,
+      countdownEndsAt: this.countdownEndsAt,
+      players: { X: view('X'), O: view('O') },
+      board: g ? [...g.board] : Array(9).fill(null),
+      toMove: g?.toMove ?? 'X',
+      turnStartedAt: g && g.status === 'playing' ? g.turnStartedAt : null,
+      lastMove: g?.lastMove ?? null,
+      result: g?.result ?? null,
+      rematch: { ...this.rematch },
+      gameNumber: this.gameNumber,
+      forfeitMs: this.opts.forfeitMs,
+    };
+  }
+}

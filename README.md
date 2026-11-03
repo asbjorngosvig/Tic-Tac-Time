@@ -1,0 +1,149 @@
+# Tic Tac Time
+
+Real-time, two-player tic-tac-toe with chess clocks and a rolling three-piece limit.
+
+- 10 s each on the clock; only the player to move is ticking.
+- After each non-winning move the mover gets an increment based on **their own** move number:
+  moves 1–10 → +2 s, 11–30 → +1 s, 31+ → +0 s.
+- Each player has at most 3 pieces. Placing a 4th removes your oldest piece (which still counts
+  as occupied, so you can't place on it). The UI never marks which piece is oldest.
+- You win with three in a row, or when your opponent flags, resigns, or stays disconnected for
+  30 s. There are no draws.
+
+## Stack
+
+| Package           | What                                                                             |
+| ----------------- | -------------------------------------------------------------------------------- |
+| `packages/shared` | Pure game logic (no I/O, no timers, time passed in) + zod protocol schemas       |
+| `apps/server`     | Node + Socket.IO, server-authoritative rooms and clocks; serves the built client |
+| `apps/client`     | Svelte 5 + Vite, plain DOM/CSS board                                             |
+
+TypeScript strict end to end, pnpm workspaces, Vitest, ESLint + Prettier.
+
+## Setup
+
+Requires Node ≥ 20 and pnpm 10 (`npm i -g pnpm` or `corepack enable pnpm`).
+
+```bash
+pnpm install
+```
+
+## Running
+
+```bash
+pnpm dev          # server on :3000 (tsx watch) + Vite on :5173 (proxies /socket.io)
+```
+
+Open http://localhost:5173, click **Create game**, and open the link in a second browser or a
+private window. (Tabs in the same browser share the localStorage session token, so they are the
+same player.)
+
+Note: in dev the server restarts when its code changes, and rooms live in memory, so open games
+are lost on restart.
+
+### Production (single Node process)
+
+```bash
+pnpm build        # builds apps/client/dist and bundles apps/server/dist/index.js
+pnpm start        # serves the client and Socket.IO on $PORT (default 3000)
+```
+
+Environment: `PORT` (default 3000), `HOST` (default `0.0.0.0`), `STATIC_DIR` (default
+`apps/client/dist`). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
+(or add sticky sessions + a shared store before scaling out).
+
+## Quality
+
+```bash
+pnpm test         # Vitest: shared unit tests + server integration tests
+pnpm typecheck    # tsc for shared/server, svelte-check for the client
+pnpm lint
+pnpm format       # or format:check
+```
+
+Server integration tests use real Socket.IO clients against a real server, with an injected
+`ManualClock` in place of `vi.useFakeTimers()`. Faking global timers would also freeze Socket.IO's
+own heartbeats and I/O; the injected clock drives only game time (turn timers, countdown,
+forfeit, cleanup).
+
+## Sound
+
+Move sounds are synthesised with Web Audio (a short wooden "thock" for a move, a double knock when
+a move removes your oldest piece, a chime when the game ends). To use your own samples, drop
+`move.mp3` (and optionally `capture.mp3`) into `apps/client/public/sounds/`. Use files you have
+the rights to; the chess sites' own sound files are not bundled.
+
+## Architecture
+
+- **Server-authoritative.** Clients send intents only (`{ cell }`). The server validates each
+  payload with zod, applies it with the shared logic, and broadcasts a full snapshot.
+- **Clocks.** The server stores `remainingMs` per player plus `turnStartedAt`. When a move arrives
+  it computes the elapsed time itself; a server timer ends the game the moment the active clock
+  hits zero, so going silent doesn't stall the game.
+- **Client clock display** interpolates from the last snapshot using a clock offset estimated
+  from 5 pings on connect (lowest round trip wins), redrawn with `requestAnimationFrame`. Shows
+  tenths below 10 s. It's cosmetic; the server decides.
+- **Hidden information.** Snapshots contain cell contents and piece counts only, never the
+  placement order, so the oldest piece can't be read from devtools either.
+- **Seats & reconnection.** The client keeps a random session token in localStorage. Re-joining
+  with the same token reclaims the seat. Clocks keep running while a player is away; after 30 s
+  they forfeit.
+- **Room lifecycle.** `waiting → countdown (3 s) → playing → ended → (rematch) countdown …`. X is
+  random in game 1 and swaps on each rematch. A room is deleted 60 s after both players have left
+  (outside a running game), or after 10 min with no activity.
+- **Matchmaking-ready.** `RoomManager` is transport-agnostic. A quick-match queue only needs to
+  pair two sockets, call `rooms.create()`, and send both players the room id.
+
+## Protocol
+
+Socket.IO events. Every client → server event takes a payload and an **ack callback**, answered
+with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
+`INVALID_PAYLOAD`; messages without an ack callback are ignored. Types live in
+`packages/shared/src/protocol.ts`.
+
+### Client → server
+
+| Event             | Payload                                  | Ack (success)                     | Errors                                                                                                    |
+| ----------------- | ---------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `room:create`     | `{}`                                     | `{ ok, roomId }`                  | `INVALID_PAYLOAD`                                                                                         |
+| `room:join`       | `{ roomId, token }` (token 16–128 chars) | `{ ok, role, snapshot }`          | `ROOM_NOT_FOUND`, `INVALID_PAYLOAD`                                                                       |
+| `game:move`       | `{ cell: 0–8 }`                          | `{ ok }`                          | `NOT_YOUR_TURN`, `OCCUPIED`, `GAME_OVER`, `NOT_PLAYING`, `NOT_A_PLAYER`, `NOT_IN_ROOM`, `INVALID_PAYLOAD` |
+| `game:resign`     | `{}`                                     | `{ ok }`                          | `NOT_PLAYING`, `GAME_OVER`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                 |
+| `rematch:request` | `{}`                                     | `{ ok }` (starts when both asked) | `NOT_ENDED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                |
+| `time:ping`       | `{ t0 }`                                 | `{ ok, t0, serverNow }`           | `INVALID_PAYLOAD`                                                                                         |
+
+`role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
+spectates.
+
+### Server → client
+
+`room:state` → `Snapshot`, sent to everyone in the room on every change:
+
+```ts
+{
+  roomId: string;
+  seq: number;                       // increases on every change; drop older snapshots
+  serverNow: number;                 // server time when the snapshot was built
+  phase: 'waiting' | 'countdown' | 'playing' | 'ended';
+  countdownEndsAt: number | null;
+  players: Record<'X' | 'O', {
+    seat: 'p1' | 'p2';
+    joined: boolean;
+    connected: boolean;
+    disconnectedAt: number | null;   // set while away during a game (forfeit countdown)
+    remainingMs: number;             // as of turnStartedAt for the mover, else frozen
+    movesMade: number;
+    pieceCount: number;
+  }>;
+  board: ('X' | 'O' | null)[];       // 9 cells, no placement order
+  toMove: 'X' | 'O';
+  turnStartedAt: number | null;      // null unless playing
+  lastMove: { by, cell, removed: number | null } | null;
+  result: { winner: 'X' | 'O'; reason: 'line' | 'timeout' | 'resign' | 'abandon'; line? } | null;
+  rematch: { p1: boolean; p2: boolean };
+  gameNumber: number;
+  forfeitMs: number;
+}
+```
+
+Live clock for the mover = `remainingMs − (serverTime − turnStartedAt)`.
