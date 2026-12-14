@@ -52,6 +52,22 @@ export interface Harness {
   /** Connects a socket and sends `queue:join` with `token` (fresh by default). */
   queue: (token?: string, timeControl?: TimeControlId) => Promise<QueueClient>;
   rawSocket: () => Promise<TestSocket>;
+  /** Sends one event with an ack from a throwaway socket. */
+  call: <E extends keyof ClientToServerEvents>(
+    event: E,
+    payload: Parameters<ClientToServerEvents[E]>[0],
+  ) => Promise<Parameters<Parameters<ClientToServerEvents[E]>[1]>[0]>;
+  /** Claims `nickname` for a fresh token; returns the token and recovery code. */
+  account: (nickname: string) => Promise<{ token: string; recoveryCode: string }>;
+  /**
+   * Queues two tokens in `timeControl`, joins the matched room (a = p1 = X), waits until both
+   * seats' accounts are looked up (`accounts` says which have one) and starts the game.
+   */
+  quickMatch: (
+    a: string,
+    b: string,
+    opts?: { timeControl?: TimeControlId; accounts?: [boolean, boolean] },
+  ) => Promise<{ roomId: string; x: TestClient; o: TestClient }>;
   /** Creates a room, joins two players, and waits until the game is running. */
   startGame: (
     timeControl?: TimeControlId,
@@ -197,9 +213,51 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     return { roomId, x, o };
   };
 
+  const call: Harness['call'] = async (event, payload) => {
+    const s = await rawSocket();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return await (s.emitWithAck as any)(event, payload);
+    } finally {
+      s.disconnect();
+    }
+  };
+
+  const account: Harness['account'] = async (nickname) => {
+    const token = randomUUID();
+    const res = await call('account:claim', { token, nickname });
+    if (!res.ok) throw new Error(`claim failed: ${res.error}`);
+    return { token, recoveryCode: res.recoveryCode };
+  };
+
+  const quickMatch: Harness['quickMatch'] = async (a, b, opts = {}) => {
+    const qa = await queue(a, opts.timeControl);
+    await qa.waitForStatus((s) => s.queued);
+    const qb = await queue(b, opts.timeControl);
+    const roomId = await qa.matched;
+    const x = await connect(roomId, a);
+    const o = await connect(roomId, b);
+    const [hasA, hasB] = opts.accounts ?? [true, true];
+    await x.waitFor(
+      (s) =>
+        s.phase === 'countdown' &&
+        (s.players.X.profile !== null) === hasA &&
+        (s.players.O.profile !== null) === hasB,
+      'countdown with profiles',
+    );
+    clock.advance(3000);
+    await x.waitFor((s) => s.phase === 'playing', 'playing');
+    qa.close();
+    qb.close();
+    return { roomId, x, o };
+  };
+
   return {
     app,
     clock,
+    call,
+    account,
+    quickMatch,
     url,
     clients,
     connect,

@@ -5,3 +5,6 @@ coverage
 .DS_Store
 .env
 .claude/worktrees
+
+# SQLite database (TTT_DB_PATH, default ./data/ttt.sqlite)
+data/

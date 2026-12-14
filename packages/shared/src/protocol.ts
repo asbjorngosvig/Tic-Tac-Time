@@ -23,11 +23,38 @@ export const queueJoinSchema = z
   .object({ token: tokenSchema, timeControl: timeControlIdSchema.optional() })
   .strict();
 
+// Accounts, profiles, leaderboards. Nicknames and codes are checked by the handlers (with
+// specific error codes), so the schemas only bound their size.
+const nicknameInputSchema = z.string().min(1).max(64);
+export const accountGetSchema = z.object({ token: tokenSchema }).strict();
+export const accountClaimSchema = z
+  .object({ token: tokenSchema, nickname: nicknameInputSchema })
+  .strict();
+export const accountRecoverSchema = z
+  .object({ token: tokenSchema, code: z.string().min(1).max(64) })
+  .strict();
+export const profileGetSchema = z.object({ nickname: nicknameInputSchema }).strict();
+export const LEADERBOARD_MAX_LIMIT = 100;
+export const leaderboardGetSchema = z
+  .object({
+    timeControl: timeControlIdSchema,
+    limit: z.number().int().min(1).max(LEADERBOARD_MAX_LIMIT).optional(),
+    offset: z.number().int().min(0).max(1_000_000).optional(),
+    /** Optional: include the caller's own rank. */
+    token: tokenSchema.optional(),
+  })
+  .strict();
+
 export type CreateRoomPayload = z.infer<typeof createRoomSchema>;
 export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
 export type MovePayload = z.infer<typeof moveSchema>;
 export type PingPayload = z.infer<typeof pingSchema>;
 export type QueueJoinPayload = z.infer<typeof queueJoinSchema>;
+export type AccountGetPayload = z.infer<typeof accountGetSchema>;
+export type AccountClaimPayload = z.infer<typeof accountClaimSchema>;
+export type AccountRecoverPayload = z.infer<typeof accountRecoverSchema>;
+export type ProfileGetPayload = z.infer<typeof profileGetSchema>;
+export type LeaderboardGetPayload = z.infer<typeof leaderboardGetSchema>;
 
 // ---------------------------------------------------------------------------
 // Server → client
@@ -36,6 +63,14 @@ export type QueueJoinPayload = z.infer<typeof queueJoinSchema>;
 export type Seat = 'p1' | 'p2';
 export type Role = Seat | 'spectator';
 export type Phase = 'waiting' | 'countdown' | 'playing' | 'ended';
+
+/** A seated player's public identity, if they have an account. */
+export interface PlayerProfileView {
+  nickname: string;
+  /** Rating in the room's time control (rounded). */
+  rating: number;
+  provisional: boolean;
+}
 
 export interface PlayerView {
   seat: Seat;
@@ -48,6 +83,13 @@ export interface PlayerView {
   remainingMs: number;
   movesMade: number;
   pieceCount: number;
+  /** Nickname and rating, or null for an anonymous player (or an empty seat). */
+  profile: PlayerProfileView | null;
+}
+
+export interface RatingChangeView {
+  before: number;
+  after: number;
 }
 
 export interface Snapshot {
@@ -70,6 +112,73 @@ export interface Snapshot {
   gameNumber: number;
   /** How long a disconnected player has to come back before forfeiting. */
   forfeitMs: number;
+  /**
+   * Whether the current game is rated (fixed when it starts). Before a game starts: whether it
+   * will be. Only quick-match rooms between two different accounts are rated.
+   */
+  rated: boolean;
+  /** Rating changes for the ended rated game, once recorded; otherwise null. */
+  ratingChange: Record<Mark, RatingChangeView> | null;
+}
+
+// ---------------------------------------------------------------------------
+// Accounts, profiles, leaderboards
+// ---------------------------------------------------------------------------
+
+/** The caller's own account. */
+export interface AccountView {
+  nickname: string;
+  createdAt: number;
+  /** When a rename is allowed again; null = now. */
+  renameAvailableAt: number | null;
+}
+
+export interface RatingView {
+  rating: number;
+  rd: number;
+  provisional: boolean;
+  games: number;
+  wins: number;
+  losses: number;
+}
+
+export interface RecentGameView {
+  id: number;
+  timeControl: TimeControlId;
+  /** The opponent's current nickname. */
+  opponent: string;
+  result: 'win' | 'loss';
+  reason: EndReason;
+  ratingBefore: number;
+  ratingAfter: number;
+  endedAt: number;
+}
+
+export interface PublicProfile {
+  nickname: string;
+  createdAt: number;
+  /** null = no rated games in that control yet. */
+  ratings: Record<TimeControlId, RatingView | null>;
+  /** Most recent rated games, newest first. */
+  recent: RecentGameView[];
+}
+
+export interface LeaderboardEntry extends RatingView {
+  /** Position among ranked (non-provisional) players; null for provisional ones. */
+  rank: number | null;
+  nickname: string;
+}
+
+export interface LeaderboardPage {
+  timeControl: TimeControlId;
+  /** Ranked players: RD ≤ PROVISIONAL_RD. */
+  total: number;
+  offset: number;
+  entries: LeaderboardEntry[];
+  /** Players still provisional in this control (top by rating, unranked). First page only. */
+  provisional: LeaderboardEntry[];
+  /** The caller's standing, if they sent a token with an account and have played this control. */
+  me: LeaderboardEntry | null;
 }
 
 export type ErrorCode =
@@ -81,7 +190,21 @@ export type ErrorCode =
   | 'NOT_PLAYING'
   | 'NOT_ENDED'
   /** `queue:join` while holding a seat in a countdown or running game. */
-  | 'IN_GAME';
+  | 'IN_GAME'
+  /** The token has no account (account:rename, account:newRecoveryCode). */
+  | 'NO_ACCOUNT'
+  /** account:claim with a token that already has an account. */
+  | 'HAS_ACCOUNT'
+  /** Nickname breaks the length or character rules (`NICKNAME_RE`). */
+  | 'NICKNAME_INVALID'
+  /** Reserved or blocklisted name. */
+  | 'NICKNAME_UNAVAILABLE'
+  | 'NICKNAME_TAKEN'
+  | 'RENAME_TOO_SOON'
+  | 'BAD_RECOVERY_CODE'
+  | 'PLAYER_NOT_FOUND'
+  /** Something failed on the server (e.g. storage). */
+  | 'SERVER_ERROR';
 
 export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: ErrorCode };
 
@@ -95,6 +218,11 @@ export interface QueueStatus {
 }
 
 export type PingAck = Ack<{ t0: number; serverNow: number }>;
+export type AccountAck = Ack<{ account: AccountView | null }>;
+export type ClaimAck = Ack<{ account: AccountView; recoveryCode: string }>;
+export type RecoveryCodeAck = Ack<{ recoveryCode: string }>;
+export type ProfileAck = Ack<{ profile: PublicProfile }>;
+export type LeaderboardAck = Ack<LeaderboardPage>;
 
 export interface ClientToServerEvents {
   'room:create': (payload: CreateRoomPayload, ack: (res: CreateRoomAck) => void) => void;
@@ -105,6 +233,16 @@ export interface ClientToServerEvents {
   'time:ping': (payload: PingPayload, ack: (res: PingAck) => void) => void;
   'queue:join': (payload: QueueJoinPayload, ack: (res: Ack) => void) => void;
   'queue:leave': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
+  'account:get': (payload: AccountGetPayload, ack: (res: AccountAck) => void) => void;
+  'account:claim': (payload: AccountClaimPayload, ack: (res: ClaimAck) => void) => void;
+  'account:rename': (payload: AccountClaimPayload, ack: (res: AccountAck) => void) => void;
+  'account:recover': (payload: AccountRecoverPayload, ack: (res: AccountAck) => void) => void;
+  'account:newRecoveryCode': (
+    payload: AccountGetPayload,
+    ack: (res: RecoveryCodeAck) => void,
+  ) => void;
+  'profile:get': (payload: ProfileGetPayload, ack: (res: ProfileAck) => void) => void;
+  'leaderboard:get': (payload: LeaderboardGetPayload, ack: (res: LeaderboardAck) => void) => void;
 }
 
 export interface ServerToClientEvents {

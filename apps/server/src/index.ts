@@ -1,5 +1,11 @@
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from './app.js';
+
+import './quietSqlite.js';
+
+// Loaded dynamically so quietSqlite runs before node:sqlite is linked.
+const { createApp } = await import('./app.js');
+const { openSqliteStore } = await import('./store/sqliteStore.js');
 
 // `--port` wins over PORT so the dev script can pin 3000 even when the shell sets PORT.
 const portArg = process.argv.indexOf('--port');
@@ -10,7 +16,9 @@ const host = process.env.HOST ?? '0.0.0.0';
 const staticDir =
   process.env.STATIC_DIR ?? fileURLToPath(new URL('../../client/dist', import.meta.url));
 
-const app = createApp({ staticDir });
+const dbPath = resolve(process.env.TTT_DB_PATH ?? './data/ttt.sqlite');
+const store = openSqliteStore(dbPath);
+const app = createApp({ staticDir, store });
 let actualPort: number;
 try {
   actualPort = await app.listen(port, host);
@@ -25,6 +33,7 @@ try {
   throw err;
 }
 console.log(`Tic Tac Time server listening on http://localhost:${actualPort}`);
+console.log(`Accounts and ratings: ${dbPath}`);
 
 const shutdown = (): void => {
   void app.close().then(() => process.exit(0));
