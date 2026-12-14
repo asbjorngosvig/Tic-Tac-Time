@@ -11,6 +11,7 @@
     "dev:alt": "concurrently -k -n server,client -c blue,magenta \"pnpm --filter @ttt/server exec tsx watch src/index.ts --port 3001\" \"pnpm --filter @ttt/client exec vite --mode alt\"",
     "build": "pnpm --filter @ttt/client build && pnpm --filter @ttt/server build",
     "start": "node apps/server/dist/index.js",
+    "release": "pnpm build && node scripts/release.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "pnpm -r typecheck",
