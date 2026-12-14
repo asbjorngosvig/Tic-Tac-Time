@@ -49,12 +49,7 @@
 
 <article class="page manual">
   <header class="title">
-    <p class="kicker">Instruction card</p>
     <h1 class="page-title">How to play</h1>
-    <p class="lede intro">
-      Two players, one board, two clocks. The game is tic-tac-toe, but you're on a clock and you
-      can't keep more than three pieces.
-    </p>
   </header>
 
   <section>
@@ -213,14 +208,6 @@
 <style>
   .title {
     padding-bottom: 2.25rem;
-  }
-
-  .title .kicker {
-    margin: 0 0 1rem;
-  }
-
-  .intro {
-    margin: 1.25rem 0 0;
   }
 
   section {

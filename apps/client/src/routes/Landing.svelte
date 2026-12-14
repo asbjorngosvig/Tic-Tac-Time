@@ -196,8 +196,6 @@
         <span class="sr-only">Tic Tac Time</span>
       </h1>
 
-      <p class="tag">Tic-tac-toe on a chess clock.</p>
-
       <svg
         class="scene"
         bind:this={scene}
@@ -411,18 +409,10 @@
     fill: var(--a-o);
   }
 
-  .tag {
-    font-family: var(--font-pixel);
-    font-size: clamp(0.8rem, 2.6vw, 1.05rem);
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    margin: 1.1rem 0 1.75rem;
-  }
-
   .scene {
     display: block;
     width: min(100%, 560px);
-    margin: 0 auto;
+    margin: 1.75rem auto 0;
     height: auto;
   }
 
