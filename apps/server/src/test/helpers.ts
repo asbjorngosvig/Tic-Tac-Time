@@ -7,6 +7,7 @@ import type {
   QueueStatus,
   ServerToClientEvents,
   Snapshot,
+  TimeControlId,
 } from '@ttt/shared';
 import { createApp, type App } from '../app.js';
 import { ManualClock } from '../clock.js';
@@ -47,12 +48,14 @@ export interface Harness {
   url: string;
   clients: TestClient[];
   connect: (roomId: string, token?: string) => Promise<TestClient>;
-  createRoom: () => Promise<string>;
+  createRoom: (timeControl?: TimeControlId) => Promise<string>;
   /** Connects a socket and sends `queue:join` with `token` (fresh by default). */
-  queue: (token?: string) => Promise<QueueClient>;
+  queue: (token?: string, timeControl?: TimeControlId) => Promise<QueueClient>;
   rawSocket: () => Promise<TestSocket>;
   /** Creates a room, joins two players, and waits until the game is running. */
-  startGame: () => Promise<{ roomId: string; x: TestClient; o: TestClient }>;
+  startGame: (
+    timeControl?: TimeControlId,
+  ) => Promise<{ roomId: string; x: TestClient; o: TestClient }>;
   close: () => Promise<void>;
 }
 
@@ -121,9 +124,9 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     return client;
   };
 
-  const createRoom = async (): Promise<string> => {
+  const createRoom = async (timeControl?: TimeControlId): Promise<string> => {
     const s = await rawSocket();
-    const res = await s.emitWithAck('room:create', {});
+    const res = await s.emitWithAck('room:create', timeControl ? { timeControl } : {});
     s.disconnect();
     if (!res.ok) throw new Error(res.error);
     return res.roomId;
@@ -131,7 +134,10 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
 
   const sockets: TestSocket[] = [];
 
-  const queue = async (token: string = randomUUID()): Promise<QueueClient> => {
+  const queue = async (
+    token: string = randomUUID(),
+    timeControl?: TimeControlId,
+  ): Promise<QueueClient> => {
     const socket = await rawSocket();
     sockets.push(socket);
     const statuses: QueueStatus[] = [];
@@ -149,7 +155,7 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
       socket.once('queue:matched', ({ roomId }) => resolve(roomId)),
     );
     matched.catch(() => {});
-    const res = await socket.emitWithAck('queue:join', { token });
+    const res = await socket.emitWithAck('queue:join', timeControl ? { token, timeControl } : { token });
     if (!res.ok) throw new Error(`queue:join failed: ${res.error}`);
     return {
       socket,
@@ -173,8 +179,10 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     };
   };
 
-  const startGame = async (): Promise<{ roomId: string; x: TestClient; o: TestClient }> => {
-    const roomId = await createRoom();
+  const startGame = async (
+    timeControl?: TimeControlId,
+  ): Promise<{ roomId: string; x: TestClient; o: TestClient }> => {
+    const roomId = await createRoom(timeControl);
     const x = await connect(roomId);
     const o = await connect(roomId);
     await x.waitFor((s) => s.phase === 'countdown', 'countdown');

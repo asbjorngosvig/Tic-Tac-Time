@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { EndReason, GameResult, LastMove, MoveError } from './game.js';
 import type { Cell, Mark } from './rules.js';
+import { TIME_CONTROL_IDS, type TimeControlId } from './timeControl.js';
 
 // ---------------------------------------------------------------------------
 // Client → server payloads (validated on the server)
@@ -11,13 +12,18 @@ export const ROOM_ID_RE = /^[A-Za-z0-9_-]{6,32}$/;
 export const roomIdSchema = z.string().regex(ROOM_ID_RE);
 export const tokenSchema = z.string().min(16).max(128);
 
-export const createRoomSchema = z.object({}).strict();
+export const timeControlIdSchema = z.enum(TIME_CONTROL_IDS);
+
+export const createRoomSchema = z.object({ timeControl: timeControlIdSchema.optional() }).strict();
 export const joinRoomSchema = z.object({ roomId: roomIdSchema, token: tokenSchema }).strict();
 export const moveSchema = z.object({ cell: z.number().int().min(0).max(8) }).strict();
 export const emptySchema = z.object({}).strict();
 export const pingSchema = z.object({ t0: z.number().finite() }).strict();
-export const queueJoinSchema = z.object({ token: tokenSchema }).strict();
+export const queueJoinSchema = z
+  .object({ token: tokenSchema, timeControl: timeControlIdSchema.optional() })
+  .strict();
 
+export type CreateRoomPayload = z.infer<typeof createRoomSchema>;
 export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
 export type MovePayload = z.infer<typeof moveSchema>;
 export type PingPayload = z.infer<typeof pingSchema>;
@@ -47,6 +53,8 @@ export interface PlayerView {
 export interface Snapshot {
   roomId: string;
   seq: number;
+  /** The room's time control; look the details up in `TIME_CONTROLS`. Kept across rematches. */
+  timeControl: TimeControlId;
   serverNow: number;
   phase: Phase;
   countdownEndsAt: number | null;
@@ -82,13 +90,14 @@ export type JoinRoomAck = Ack<{ role: Role; snapshot: Snapshot }>;
 /** Quick-match queue state for one socket. `waiting` counts distinct players searching. */
 export interface QueueStatus {
   queued: boolean;
+  /** Players waiting in this socket's time-control queue. */
   waiting: number;
 }
 
 export type PingAck = Ack<{ t0: number; serverNow: number }>;
 
 export interface ClientToServerEvents {
-  'room:create': (payload: Record<string, never>, ack: (res: CreateRoomAck) => void) => void;
+  'room:create': (payload: CreateRoomPayload, ack: (res: CreateRoomAck) => void) => void;
   'room:join': (payload: JoinRoomPayload, ack: (res: JoinRoomAck) => void) => void;
   'game:move': (payload: MovePayload, ack: (res: Ack) => void) => void;
   'game:resign': (payload: Record<string, never>, ack: (res: Ack) => void) => void;

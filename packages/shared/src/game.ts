@@ -1,13 +1,5 @@
-import {
-  BOARD_SIZE,
-  INITIAL_CLOCK_MS,
-  MAX_PIECES,
-  findWin,
-  incrementForMove,
-  other,
-  type Cell,
-  type Mark,
-} from './rules.js';
+import { BOARD_SIZE, MAX_PIECES, findWin, other, type Cell, type Mark } from './rules.js';
+import { DEFAULT_TIME_CONTROL, TIME_CONTROLS, incrementForMove, type TimeControl } from './timeControl.js';
 
 export type EndReason = 'line' | 'timeout' | 'resign' | 'abandon';
 
@@ -32,6 +24,8 @@ export interface LastMove {
 }
 
 export interface GameState {
+  /** The time control this game is played under (start clock and increment schedule). */
+  timeControl: TimeControl;
   board: Cell[];
   players: Record<Mark, PlayerState>;
   toMove: Mark;
@@ -47,9 +41,17 @@ export type MoveError = 'GAME_OVER' | 'NOT_YOUR_TURN' | 'OCCUPIED' | 'INVALID_CE
 export type MoveOutcome =
   { ok: true; state: GameState } | { ok: false; error: MoveError; state: GameState };
 
-export function createGame(startedAt: number, initialMs: number = INITIAL_CLOCK_MS): GameState {
-  const player = (): PlayerState => ({ remainingMs: initialMs, movesMade: 0, pieces: [] });
+export function createGame(
+  startedAt: number,
+  timeControl: TimeControl = TIME_CONTROLS[DEFAULT_TIME_CONTROL],
+): GameState {
+  const player = (): PlayerState => ({
+    remainingMs: timeControl.initialMs,
+    movesMade: 0,
+    pieces: [],
+  });
   return {
+    timeControl,
     board: Array<Cell>(BOARD_SIZE).fill(null),
     players: { X: player(), O: player() },
     toMove: 'X',
@@ -147,7 +149,7 @@ export function applyMove(state: GameState, mark: Mark, cell: number, now: numbe
     return { ok: true, state: next };
   }
 
-  me.remainingMs += incrementForMove(me.movesMade);
+  me.remainingMs += incrementForMove(next.timeControl, me.movesMade);
   next.toMove = other(mark);
   next.turnStartedAt = now;
   return { ok: true, state: next };

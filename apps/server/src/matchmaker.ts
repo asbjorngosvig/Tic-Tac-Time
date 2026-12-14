@@ -1,3 +1,4 @@
+import { DEFAULT_TIME_CONTROL, TIME_CONTROL_IDS, type TimeControlId } from '@ttt/shared';
 import type { Clock, TimerHandle } from './clock.js';
 import type { RoomManager } from './roomManager.js';
 
@@ -20,21 +21,25 @@ export interface MatchedPlayer {
  * Quick-match queue. Transport-agnostic, like `RoomManager`: callers identify each connection
  * with an opaque member id (the socket layer uses the socket id). Entries are keyed by session
  * token, so several tabs sharing one token are one player and never matched with each other.
- * First come, first served.
+ * There is one first-come-first-served queue per time control; players are only paired with
+ * others in the same control. A token is in at most one queue: joining another control moves
+ * it (with all its members) to the back of that queue.
  *
  * A matched room must start (both players connected) within `joinDeadlineMs`. Otherwise
  * `onNoShow` fires and the room is removed, so whoever did show up isn't stuck waiting.
  */
 export class Matchmaker {
-  /** token → member ids queued under it. A Map keeps insertion order, which is the FIFO. */
-  private queue = new Map<string, Set<string>>();
-  /** member id → token, so a member can leave without knowing its token. */
-  private memberToken = new Map<string, string>();
+  /** control → token → member ids. A Map keeps insertion order, which is the FIFO. */
+  private queues = new Map<TimeControlId, Map<string, Set<string>>>(
+    TIME_CONTROL_IDS.map((id) => [id, new Map()]),
+  );
+  /** member id → its token and control, so a member can leave without knowing either. */
+  private memberEntry = new Map<string, { token: string; tc: TimeControlId }>();
 
   /** Called once per pair, after the room exists and both seats are claimed. */
   onMatched: (match: Match) => void = () => {};
-  /** Called whenever the number of waiting players changes. */
-  onChange: () => void = () => {};
+  /** Called whenever the number of players waiting in `tc` changes. */
+  onChange: (tc: TimeControlId) => void = () => {};
   /** Called when a matched room missed its join deadline, just before it is removed. */
   onNoShow: (roomId: string) => void = () => {};
 
@@ -46,67 +51,99 @@ export class Matchmaker {
     private readonly joinDeadlineMs = MATCH_JOIN_DEADLINE_MS,
   ) {}
 
-  /** Number of distinct players (tokens) waiting. */
-  get waiting(): number {
-    return this.queue.size;
+  private queue(tc: TimeControlId): Map<string, Set<string>> {
+    return this.queues.get(tc) as Map<string, Set<string>>;
   }
 
-  /** Member ids currently queued, across all tokens. */
-  members(): string[] {
-    return [...this.memberToken.keys()];
+  /** Number of distinct players (tokens) waiting, across all controls. */
+  get waiting(): number {
+    let n = 0;
+    for (const q of this.queues.values()) n += q.size;
+    return n;
+  }
+
+  /** Number of distinct players (tokens) waiting in `tc`'s queue. */
+  waitingIn(tc: TimeControlId): number {
+    return this.queue(tc).size;
+  }
+
+  /** Member ids currently queued: in `tc`'s queue, or in any queue. */
+  members(tc?: TimeControlId): string[] {
+    return [...this.memberEntry].filter(([, e]) => !tc || e.tc === tc).map(([m]) => m);
   }
 
   isQueued(member: string): boolean {
-    return this.memberToken.has(member);
+    return this.memberEntry.has(member);
   }
 
-  /** Adds `member` under `token`, then pairs players while two distinct tokens are waiting. */
-  join(member: string, token: string): void {
-    const previous = this.memberToken.get(member);
-    if (previous === token) return;
-    if (previous !== undefined) this.removeMember(member);
+  /** The control `member` is queued in, if any. */
+  controlOf(member: string): TimeControlId | undefined {
+    return this.memberEntry.get(member)?.tc;
+  }
 
-    let set = this.queue.get(token);
-    if (!set) {
-      set = new Set();
-      this.queue.set(token, set);
+  /** Adds `member` under `token` to `tc`'s queue, then pairs players there. */
+  join(member: string, token: string, tc: TimeControlId = DEFAULT_TIME_CONTROL): void {
+    const previous = this.memberEntry.get(member);
+    if (previous?.token === token && previous.tc === tc) return;
+    const changed = new Set<TimeControlId>([tc]);
+    if (previous) {
+      this.removeMember(member);
+      changed.add(previous.tc);
     }
-    set.add(member);
-    this.memberToken.set(member, token);
 
-    this.pair();
-    this.onChange();
+    // The same player searching in another control (e.g. another tab) moves over here.
+    let set: Set<string> | undefined;
+    for (const [otherTc, q] of this.queues) {
+      const other = q.get(token);
+      if (!other || otherTc === tc) continue;
+      q.delete(token);
+      changed.add(otherTc);
+      set = other;
+      for (const m of other) this.memberEntry.set(m, { token, tc });
+    }
+
+    const q = this.queue(tc);
+    set = q.get(token) ?? set ?? new Set();
+    q.set(token, set);
+    set.add(member);
+    this.memberEntry.set(member, { token, tc });
+
+    this.pair(tc);
+    for (const c of changed) this.onChange(c);
   }
 
   /** Removes `member`; the player stays queued while another of their members is. */
   leave(member: string): boolean {
-    if (!this.removeMember(member)) return false;
-    this.onChange();
+    const tc = this.memberEntry.get(member)?.tc;
+    if (!tc || !this.removeMember(member)) return false;
+    this.onChange(tc);
     return true;
   }
 
   private removeMember(member: string): boolean {
-    const token = this.memberToken.get(member);
-    if (token === undefined) return false;
-    this.memberToken.delete(member);
-    const set = this.queue.get(token);
+    const entry = this.memberEntry.get(member);
+    if (entry === undefined) return false;
+    this.memberEntry.delete(member);
+    const q = this.queue(entry.tc);
+    const set = q.get(entry.token);
     set?.delete(member);
-    if (set && set.size === 0) this.queue.delete(token);
+    if (set && set.size === 0) q.delete(entry.token);
     return true;
   }
 
-  private take(): MatchedPlayer {
-    const [token, set] = this.queue.entries().next().value as [string, Set<string>];
-    this.queue.delete(token);
-    for (const m of set) this.memberToken.delete(m);
+  private take(tc: TimeControlId): MatchedPlayer {
+    const q = this.queue(tc);
+    const [token, set] = q.entries().next().value as [string, Set<string>];
+    q.delete(token);
+    for (const m of set) this.memberEntry.delete(m);
     return { token, members: [...set] };
   }
 
-  private pair(): void {
-    while (this.queue.size >= 2) {
-      const a = this.take();
-      const b = this.take();
-      const room = this.rooms.create();
+  private pair(tc: TimeControlId): void {
+    while (this.queue(tc).size >= 2) {
+      const a = this.take(tc);
+      const b = this.take(tc);
+      const room = this.rooms.create(tc);
       // Pre-claim both seats so nobody else can take them through the link.
       room.claim(a.token);
       room.claim(b.token);
@@ -129,7 +166,7 @@ export class Matchmaker {
   close(): void {
     for (const t of this.deadlines) this.clock.clearTimeout(t);
     this.deadlines.clear();
-    this.queue.clear();
-    this.memberToken.clear();
+    for (const q of this.queues.values()) q.clear();
+    this.memberEntry.clear();
   }
 }

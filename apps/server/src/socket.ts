@@ -1,6 +1,7 @@
 import type { Server, Socket } from 'socket.io';
 import type { z } from 'zod';
 import {
+  createRoomSchema,
   emptySchema,
   joinRoomSchema,
   moveSchema,
@@ -49,9 +50,6 @@ function handler<S extends z.ZodType, R extends Ack<object>>(
   };
 }
 
-/** Socket.IO room holding every queued socket (not a valid game room id). */
-const QUEUE_CHANNEL = '#queue';
-
 export function attachSocketHandlers(
   io: GameServer,
   rooms: RoomManager,
@@ -64,10 +62,7 @@ export function attachSocketHandlers(
 
   matchmaker.onMatched = ({ roomId, players }) => {
     for (const { members } of players) {
-      for (const id of members) {
-        io.in(id).socketsLeave(QUEUE_CHANNEL);
-        io.to(id).emit('queue:matched', { roomId });
-      }
+      for (const id of members) io.to(id).emit('queue:matched', { roomId });
     }
   };
   matchmaker.onNoShow = (roomId) => {
@@ -80,8 +75,9 @@ export function attachSocketHandlers(
       s.data.role = null;
     }
   };
-  matchmaker.onChange = () => {
-    io.to(QUEUE_CHANNEL).emit('queue:status', { queued: true, waiting: matchmaker.waiting });
+  matchmaker.onChange = (tc) => {
+    const status = { queued: true, waiting: matchmaker.waitingIn(tc) };
+    for (const id of matchmaker.members(tc)) io.to(id).emit('queue:status', status);
   };
 
   io.on('connection', (socket: GameSocket) => {
@@ -92,9 +88,9 @@ export function attachSocketHandlers(
       socket.data.roomId ? rooms.get(socket.data.roomId) : undefined;
 
     const leaveQueue = (): void => {
-      void socket.leave(QUEUE_CHANNEL);
-      if (matchmaker.leave(socket.id)) {
-        socket.emit('queue:status', { queued: false, waiting: matchmaker.waiting });
+      const tc = matchmaker.controlOf(socket.id);
+      if (tc && matchmaker.leave(socket.id)) {
+        socket.emit('queue:status', { queued: false, waiting: matchmaker.waitingIn(tc) });
       }
     };
 
@@ -120,7 +116,10 @@ export function attachSocketHandlers(
 
     socket.on(
       'room:create',
-      handler(emptySchema, () => ({ ok: true as const, roomId: rooms.create().id })),
+      handler(createRoomSchema, ({ timeControl }) => ({
+        ok: true as const,
+        roomId: rooms.create(timeControl).id,
+      })),
     );
 
     socket.on(
@@ -161,11 +160,10 @@ export function attachSocketHandlers(
 
     socket.on(
       'queue:join',
-      handler(queueJoinSchema, ({ token }) => {
+      handler(queueJoinSchema, ({ token, timeControl }) => {
         // One live game per player: finish or resign it first.
         if (rooms.liveRoomOf(token)) return { ok: false as const, error: 'IN_GAME' as const };
-        void socket.join(QUEUE_CHANNEL);
-        matchmaker.join(socket.id, token);
+        matchmaker.join(socket.id, token, timeControl);
         return { ok: true as const };
       }),
     );

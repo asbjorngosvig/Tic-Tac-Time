@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { DEFAULT_TIME_CONTROL, type TimeControlId } from '@ttt/shared';
 import type { Clock, TimerHandle } from './clock.js';
 import { DEFAULT_ROOM_OPTIONS, Room, type RoomOptions } from './room.js';
 
@@ -19,11 +20,11 @@ export class RoomManager {
     this.scheduleSweep();
   }
 
-  create(): Room {
+  create(timeControl: TimeControlId = DEFAULT_TIME_CONTROL): Room {
     let id: string;
     do id = randomBytes(6).toString('base64url');
     while (this.rooms.has(id));
-    const room = new Room(id, this.clock, this.roomOptions);
+    const room = new Room(id, this.clock, this.roomOptions, timeControl);
     this.rooms.set(id, room);
     this.onRoomCreated(room);
     return room;
