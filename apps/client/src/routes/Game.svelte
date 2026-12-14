@@ -4,6 +4,7 @@
   import Clock from '../components/Clock.svelte';
   import Countdown from '../components/Countdown.svelte';
   import Piece from '../components/Piece.svelte';
+  import PixelArrow from '../components/PixelArrow.svelte';
   import ResultOverlay from '../components/ResultOverlay.svelte';
   import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
@@ -78,13 +79,13 @@
 
 {#if room.error}
   <div class="message">
-    <p class="caps">Room {roomId}</p>
-    <h1>Game not found</h1>
+    <p class="kicker">Room {roomId}</p>
+    <h1 class="page-title">Game not found</h1>
     <p>{room.error}</p>
     <button class="btn primary" onclick={() => router.go('/')}>Back to start</button>
   </div>
 {:else if !s}
-  <div class="message"><p class="caps">Joining game…</p></div>
+  <div class="message"><p class="kicker blink">Joining game…</p></div>
 {:else}
   <div class="game">
     <div class="play">
@@ -101,8 +102,9 @@
       </div>
 
       <div class="status" class:mine={myTurn}>
+        {#if myTurn}<PixelArrow class="blink" />{/if}
         <span>{statusText}</span>
-        {#if room.role === 'spectator'}<span class="tag caps">Spectating</span>{/if}
+        {#if room.role === 'spectator'}<span class="chip tag">Spectating</span>{/if}
       </div>
 
       <div class="board-wrap">
@@ -138,7 +140,7 @@
       <p class="caps sheet-head">Scoresheet <span class="room">Room {roomId}</span></p>
 
       {#if s.phase === 'waiting'}
-        <section class="invite">
+        <section class="invite panel">
           <h2>Invite</h2>
           <p>Send this link. The first person to open it plays you.</p>
           <div class="link">
@@ -160,7 +162,7 @@
             <td>
               {#if playing}
                 <span class="to-move"><Piece mark={s.toMove} /></span>
-                <span class="sr">{s.toMove}</span>
+                <span class="sr-only">{s.toMove}</span>
               {:else}
                 —
               {/if}
@@ -195,7 +197,9 @@
           <li>Clock at zero, resigning, or leaving for 30 s loses.</li>
         </ol>
         <!-- New tab: leaving this page would leave the room. -->
-        <a href="/rules" target="_blank" rel="noopener">Full rules, with diagrams →</a>
+        <a class="chip" href="/rules" target="_blank" rel="noopener"
+          >Full rules, with diagrams <PixelArrow /></a
+        >
       </details>
     </aside>
   </div>
@@ -205,40 +209,39 @@
   .game {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 2rem;
-    padding-top: 2.25rem;
+    gap: 2.25rem;
+    padding-top: 2.5rem;
   }
 
   @media (min-width: 820px) {
     .game {
-      grid-template-columns: minmax(0, 480px) minmax(240px, 320px);
+      grid-template-columns: minmax(0, 480px) minmax(260px, 330px);
       column-gap: 3.5rem;
-      padding-top: 2.75rem;
-    }
-    .sheet {
-      border-left: 1px solid var(--rule);
-      padding-left: 2rem;
+      padding-top: 3rem;
     }
   }
 
   .play {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 1.1rem;
     width: 100%;
     max-width: 480px;
   }
 
-  /* The chess clock body; each face's plunger pokes out of the top edge. */
+  /* The chess clock: a plum pixel case; each face's plunger pokes out of the top edge. */
   .case {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-top: 14px;
+    gap: 14px;
+    margin-top: 22px;
     padding: 12px;
-    background: var(--surface);
-    border: 2px solid var(--text);
-    box-shadow: var(--shadow);
+    background: var(--a-case);
+    border: 3px solid var(--a-outline);
+    box-shadow:
+      inset 0 3px 0 var(--a-case-hi),
+      inset 0 -6px 0 var(--a-case-lo),
+      var(--shadow);
   }
 
   .board-wrap {
@@ -249,13 +252,13 @@
   .status {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    min-height: 1.75rem;
-    font-family: var(--font-display);
-    font-stretch: 72%;
-    font-size: 1.5rem;
-    font-weight: 800;
-    line-height: 1;
+    gap: 0.6rem;
+    min-height: 2rem;
+    font-family: var(--font-pixel);
+    font-size: clamp(0.85rem, 3.6vw, 1.05rem);
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1.2;
     text-transform: uppercase;
     color: var(--muted);
   }
@@ -265,14 +268,13 @@
   }
 
   .tag {
-    border: 1px solid var(--rule);
-    padding: 0.15rem 0.4rem;
+    font-weight: 400;
   }
 
   .sheet {
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 1.4rem;
   }
 
   .sheet-head {
@@ -280,23 +282,32 @@
     justify-content: space-between;
     gap: 1rem;
     margin: 0;
-    padding-bottom: 0.5rem;
-    border-bottom: 2px solid var(--text);
+    padding-bottom: 0.6rem;
+    border-bottom: 3px solid var(--text);
+    color: var(--text);
   }
 
+  /* Room ids are case-sensitive, so not in the all-caps pixel face. */
   .room {
-    letter-spacing: 0.04em;
+    font-family: var(--font-term);
+    font-size: 1.1rem;
+    line-height: 0.8;
+    color: var(--muted);
+    letter-spacing: 0.06em;
     text-transform: none;
   }
 
+  .invite {
+    padding: 1rem;
+  }
+
   .invite h2 {
-    font-size: 1.6rem;
-    text-transform: uppercase;
-    margin-bottom: 0.35rem;
+    font-size: 1.1rem;
+    margin-bottom: 0.4rem;
   }
 
   .invite p {
-    margin: 0 0 0.75rem;
+    margin: 0 0 0.8rem;
   }
 
   .link {
@@ -306,13 +317,13 @@
   .link input {
     flex: 1;
     min-width: 0;
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    padding: 0.55rem 0.6rem;
-    border: 1.5px solid var(--text);
+    font-family: var(--font-term);
+    font-size: 1.15rem;
+    padding: 0.35rem 0.55rem;
+    border: 2px solid var(--text);
     border-right: none;
     border-radius: 0;
-    background: var(--surface);
+    background: var(--bg);
     color: var(--text);
   }
 
@@ -324,50 +335,42 @@
 
   .score th {
     text-align: left;
-    font-weight: 500;
-    padding: 0 0 0.3rem;
-    border-bottom: 1px solid var(--rule);
+    padding: 0 0 0.4rem;
+    border-bottom: 2px solid var(--text);
   }
 
   .score td {
-    height: 3rem;
-    padding: 0.45rem 0 0.35rem;
-    font-size: 1.6rem;
-    font-weight: 600;
-    border-bottom: 1px solid var(--rule);
+    height: 3.2rem;
+    padding: 0.4rem 0 0.3rem;
+    font-size: 2.2rem;
+    line-height: 1;
+    border-bottom: 2px dotted var(--rule);
   }
 
   .score th + th,
   .score td + td {
     padding-left: 0.75rem;
-    border-left: 1px solid var(--rule);
   }
 
   .to-move {
     display: inline-block;
-    width: 1.6rem;
-    height: 1.6rem;
+    width: 2rem;
+    height: 2rem;
     vertical-align: middle;
-  }
-
-  .to-move :global(.piece) {
-    stroke-width: 14;
-  }
-
-  .sr {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
 
   .oldest {
     margin: 0;
     padding: 0.6rem 0.8rem;
-    border-left: 4px solid var(--live);
-    background: color-mix(in srgb, var(--live) 14%, transparent);
-    line-height: 1.4;
+    border: 3px solid var(--live-strong);
+    background: color-mix(in srgb, var(--live) 22%, transparent);
+    line-height: 1.15;
+  }
+
+  .oldest::before {
+    content: '! ';
+    font-family: var(--font-pixel);
+    font-weight: 700;
   }
 
   .resign {
@@ -377,42 +380,32 @@
   .rules summary {
     cursor: pointer;
     color: var(--text);
-    padding: 0.5rem 0;
-    border-top: 1px solid var(--rule);
+    padding: 0.7rem 0;
+    border-top: 3px dashed var(--rule);
   }
 
   .rules ol {
-    margin: 0.25rem 0 0.75rem;
-    padding-left: 1.3rem;
-    font-size: 0.95rem;
-    line-height: 1.45;
+    margin: 0.25rem 0 1rem;
+    padding-left: 1.4rem;
+    font-size: 1.2rem;
+    line-height: 1.15;
   }
 
   .rules li {
-    margin-bottom: 0.25rem;
-  }
-
-  .rules a {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    letter-spacing: 0.04em;
-    text-underline-offset: 3px;
+    margin-bottom: 0.35rem;
   }
 
   .message {
-    max-width: 30rem;
+    max-width: 32rem;
     padding: 4rem 0;
   }
 
-  .message h1 {
-    font-size: clamp(2.6rem, 9vw, 4rem);
-    font-weight: 900;
-    text-transform: uppercase;
-    margin: 0.5rem 0 1rem;
+  .message .page-title {
+    margin: 0.75rem 0 1rem;
   }
 
-  .message p:not(.caps) {
-    margin: 0 0 1.5rem;
+  .message p:not(.kicker) {
+    margin: 0 0 1.75rem;
   }
 
   .notice {
@@ -420,12 +413,13 @@
     left: 12px;
     bottom: 12px;
     z-index: 4;
-    padding: 0.4rem 0.75rem;
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    font-weight: 600;
-    background: var(--accent);
-    color: var(--accent-text);
-    box-shadow: 3px 3px 0 var(--live);
+    padding: 0.45rem 0.7rem;
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: var(--text);
+    color: var(--bg);
+    box-shadow: 4px 4px 0 var(--live);
   }
 </style>

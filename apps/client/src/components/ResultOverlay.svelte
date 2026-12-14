@@ -31,10 +31,19 @@
   });
   const iAsked = $derived(isPlayer && rematch[role as Seat]);
   const theyAsked = $derived(isPlayer && rematch[role === 'p1' ? 'p2' : 'p1']);
+
+  // On narrow screens the card docks below the board (so the winning line stays visible):
+  // bring it into view once.
+  let card = $state<HTMLElement>();
+  $effect(() => {
+    if (!card || !matchMedia('(max-width: 559px)').matches) return;
+    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    card.scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'auto' });
+  });
 </script>
 
 <div class="overlay" role="dialog" aria-labelledby="result-title">
-  <div class="slip" data-winner={result.winner}>
+  <div class="slip panel" bind:this={card} data-winner={result.winner}>
     <div class="stamp">{END_REASON_TEXT[result.reason]}</div>
     <h2 id="result-title">{title}</h2>
     <p>{detail}</p>
@@ -61,18 +70,16 @@
     display: grid;
     place-items: end start;
     padding: 0 0 6% 6%;
-    background: color-mix(in srgb, var(--bg) 30%, transparent);
+    background: color-mix(in srgb, var(--bg) 35%, transparent);
     z-index: 3;
-    animation: fade 200ms ease-out;
+    animation: fade 200ms steps(2);
   }
 
-  /* A result slip clipped to the scoresheet: square, hard shadow, winner's ink on the stamp. */
+  /* A game-over card: pixel box, the winner's colour on the stamp and the shadow. */
   .slip {
-    width: min(90%, 320px);
-    padding: 1rem 1.2rem 1.1rem;
-    background: var(--surface);
-    border: 2px solid var(--text);
-    box-shadow: 5px 5px 0 var(--ink);
+    width: min(90%, 330px);
+    padding: 1rem 1.1rem 1.15rem;
+    box-shadow: 6px 6px 0 var(--c);
   }
 
   .slip[data-winner='X'] {
@@ -85,22 +92,18 @@
 
   .stamp {
     display: inline-block;
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 600;
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--c);
-    border: 2px solid var(--c);
-    padding: 0.15rem 0.5rem;
-    transform: rotate(-2deg);
+    color: var(--on-mark);
+    background: var(--c);
+    padding: 0.3rem 0.5rem;
   }
 
   h2 {
-    margin: 0.7rem 0 0.3rem;
-    font-size: 2.6rem;
-    font-weight: 900;
-    text-transform: uppercase;
+    margin: 0.8rem 0 0.35rem;
+    font-size: clamp(1.5rem, 7vw, 2rem);
   }
 
   p {
@@ -110,23 +113,42 @@
 
   .actions {
     display: flex;
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    gap: 0.75rem;
   }
 
   .actions .btn {
-    flex: 1;
-    padding-inline: 0.6rem;
+    flex: 1 1 auto;
+    padding-inline: 0.7rem;
   }
 
   .hint {
-    margin: 0.85rem 0 0;
-    font-size: 0.95rem;
-    font-style: italic;
+    margin: 0.9rem 0 0;
+    color: var(--text);
   }
 
   @keyframes fade {
     from {
       opacity: 0;
+    }
+  }
+
+  /* Small screens: dock under the board instead of covering it. */
+  @media (max-width: 559px) {
+    .overlay {
+      position: static;
+      display: block;
+      padding: 1.4rem 0 0;
+      background: none;
+    }
+    .slip {
+      width: 100%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .overlay {
+      animation: none;
     }
   }
 </style>

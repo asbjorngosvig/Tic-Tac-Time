@@ -3,6 +3,7 @@
   import { incrementForMove } from '@ttt/shared';
   import CreateGame from '../components/CreateGame.svelte';
   import Piece from '../components/Piece.svelte';
+  import PixelArrow from '../components/PixelArrow.svelte';
 
   interface DiagramCell {
     mark: Mark;
@@ -43,18 +44,18 @@
   </figure>
 {/snippet}
 
-<article class="manual">
+<article class="page manual">
   <header class="title">
-    <p class="caps">Manual · Rules of play</p>
-    <h1>How to play</h1>
-    <p class="intro">
+    <p class="kicker">Instruction card</p>
+    <h1 class="page-title">How to play</h1>
+    <p class="lede intro">
       Two players, one board, two clocks. The game is tic-tac-toe, but you're on a clock and you
       can't keep more than three pieces.
     </p>
   </header>
 
   <section>
-    <div class="num">§1</div>
+    <div class="num" aria-hidden="true">01</div>
     <div class="body">
       <h2>The board</h2>
       <p>
@@ -66,7 +67,7 @@
   </section>
 
   <section>
-    <div class="num">§2</div>
+    <div class="num" aria-hidden="true">02</div>
     <div class="body">
       <h2>The clocks</h2>
       <p>
@@ -74,7 +75,7 @@
         runs. When you place a piece your clock stops, your increment is added, and your opponent's
         clock starts. If your clock reaches zero, you lose at once.
       </p>
-      <p class="example">
+      <p class="example panel">
         <span class="caps">Example</span>
         You start on 10.0 s and take 3.4 s over your first move. That leaves 6.6 s, plus the 2 s increment:
         you begin your next turn on <strong class="tabular">8.6</strong>.
@@ -83,7 +84,7 @@
   </section>
 
   <section>
-    <div class="num">§3</div>
+    <div class="num" aria-hidden="true">03</div>
     <div class="body">
       <h2>Increments</h2>
       <p>
@@ -133,7 +134,7 @@
   </section>
 
   <section>
-    <div class="num">§4</div>
+    <div class="num" aria-hidden="true">04</div>
     <div class="body">
       <h2>Three pieces, no more</h2>
       <p>
@@ -144,7 +145,7 @@
         The piece about to go still counts as occupied, so you can't place on it. Once it's gone,
         that square is open to both players.
       </p>
-      <p class="warn">
+      <p class="warn panel">
         The game never shows which of your pieces is oldest. The numbers in Fig. 1 are only for this
         page. In play you have to remember the order yourself, and so does your opponent.
       </p>
@@ -152,9 +153,9 @@
     <div class="fig boards">
       <div class="row">
         {@render board(before, 'X has three pieces.', 'a')}
-        <span class="arrow" aria-hidden="true">→</span>
+        <span class="arrow"><PixelArrow /></span>
         {@render board(placing, 'X plays a fourth.', 'b')}
-        <span class="arrow" aria-hidden="true">→</span>
+        <span class="arrow"><PixelArrow /></span>
         {@render board(after, 'Piece 1 is gone.', 'c')}
       </div>
       <p class="figcap">
@@ -165,7 +166,7 @@
   </section>
 
   <section>
-    <div class="num">§5</div>
+    <div class="num" aria-hidden="true">05</div>
     <div class="body">
       <h2>What happens on a move</h2>
       <ol class="steps">
@@ -179,7 +180,7 @@
   </section>
 
   <section>
-    <div class="num">§6</div>
+    <div class="num" aria-hidden="true">06</div>
     <div class="body">
       <h2>How a game ends</h2>
       <dl class="ends">
@@ -202,47 +203,36 @@
 </article>
 
 <style>
-  .manual {
-    padding: 2.5rem 0 1rem;
-  }
-
   .title {
-    padding-bottom: 2rem;
-    border-bottom: 2px solid var(--text);
+    padding-bottom: 2.25rem;
   }
 
-  .title .caps {
+  .title .kicker {
     margin: 0 0 1rem;
   }
 
-  h1 {
-    font-size: clamp(3rem, 11vw, 6rem);
-    font-weight: 900;
-    font-stretch: 68%;
-    text-transform: uppercase;
-  }
-
   .intro {
-    font-size: 1.25rem;
-    max-width: 34rem;
     margin: 1.25rem 0 0;
   }
 
   section {
     display: grid;
-    grid-template-columns: 3rem minmax(0, 1fr);
+    grid-template-columns: 3.25rem minmax(0, 1fr);
     column-gap: 1rem;
-    padding: 1.75rem 0;
-    border-bottom: 1px solid var(--rule);
+    padding: 2rem 0;
+    border-top: 3px dashed var(--rule);
   }
 
   .num {
-    font-family: var(--font-display);
-    font-stretch: 72%;
-    font-weight: 800;
-    font-size: 1.6rem;
+    align-self: start;
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1rem;
     line-height: 1;
-    color: var(--x);
+    text-align: center;
+    padding: 0.45rem 0;
+    color: var(--bg);
+    background: var(--text);
   }
 
   .body,
@@ -251,31 +241,32 @@
   }
 
   h2 {
-    font-size: 1.9rem;
-    text-transform: uppercase;
-    margin-bottom: 0.75rem;
+    font-size: clamp(1.1rem, 4.4vw, 1.5rem);
+    margin: 0.15rem 0 0.8rem;
   }
 
   .body p {
-    margin: 0 0 0.75rem;
+    margin: 0 0 0.8rem;
     max-width: 36rem;
   }
 
+  .panel {
+    padding: 0.7rem 0.9rem;
+    box-shadow: 4px 4px 0 var(--c);
+    border-color: var(--c);
+  }
+
   .example {
-    border-left: 3px solid var(--o);
-    padding-left: 0.9rem;
-    font-style: italic;
+    --c: var(--o);
+  }
+
+  .warn {
+    --c: var(--x);
   }
 
   .example .caps {
     display: block;
-    font-style: normal;
-    margin-bottom: 0.15rem;
-  }
-
-  .warn {
-    border-left: 3px solid var(--x);
-    padding-left: 0.9rem;
+    margin-bottom: 0.3rem;
   }
 
   .steps {
@@ -289,33 +280,33 @@
   .steps li {
     counter-increment: step;
     display: grid;
-    grid-template-columns: 2rem 1fr;
+    grid-template-columns: 2.25rem 1fr;
     padding: 0.45rem 0;
-    border-top: 1px solid var(--rule);
+    border-top: 2px dotted var(--rule);
   }
 
   .steps li::before {
-    content: counter(step, lower-alpha) '.';
-    font-family: var(--font-mono);
-    font-weight: 600;
+    content: counter(step, upper-alpha);
+    font-family: var(--font-pixel);
+    font-size: 0.8rem;
+    padding-top: 0.25rem;
     color: var(--muted);
   }
 
   .ends {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 0.4rem 1.25rem;
+    gap: 0.5rem 1.25rem;
     margin: 0 0 1rem;
     max-width: 36rem;
   }
 
   dt {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
-    padding-top: 0.2rem;
+    padding-top: 0.3rem;
   }
 
   dd {
@@ -324,7 +315,7 @@
 
   .fig {
     grid-column: 1 / -1;
-    margin: 1.25rem 0 0;
+    margin: 1.5rem 0 0;
   }
 
   .chart svg {
@@ -335,7 +326,7 @@
 
   .axis {
     stroke: var(--text);
-    stroke-width: 1.5;
+    stroke-width: 2;
   }
 
   .guide {
@@ -358,8 +349,8 @@
   .tick,
   .move,
   .axis-label {
-    font-family: var(--font-mono);
-    font-size: 12px;
+    font-family: var(--font-term);
+    font-size: 15px;
     fill: var(--muted);
   }
 
@@ -378,8 +369,7 @@
 
   figcaption,
   .figcap {
-    margin: 0.6rem 0 0;
-    font-size: 0.95rem;
+    margin: 0.7rem 0 0;
     color: var(--muted);
     max-width: 30rem;
   }
@@ -397,9 +387,9 @@
   }
 
   .arrow {
-    font-family: var(--font-mono);
     color: var(--muted);
-    padding-top: 2.6rem;
+    padding-top: 2.4rem;
+    font-size: 1.2rem;
   }
 
   .mini {
@@ -409,74 +399,73 @@
   }
 
   .mini figcaption {
-    font-size: 0.85rem;
+    font-size: 1.15rem;
     color: var(--text);
     margin-top: 0.4rem;
   }
 
   .step {
+    font-family: var(--font-pixel);
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: 0.75rem;
   }
 
   .grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 1.5px;
+    gap: 3px;
     background: var(--grid);
+    border: 3px solid var(--grid);
     aspect-ratio: 1;
   }
 
   .sq {
     position: relative;
-    background: var(--bg);
-    padding: 22%;
-  }
-
-  .sq :global(.piece) {
-    stroke-width: 13;
+    background: var(--cell);
+    padding: 12%;
   }
 
   .sq.new {
-    background: color-mix(in srgb, var(--live) 30%, var(--bg));
+    background: color-mix(in srgb, var(--live) 45%, var(--cell));
   }
 
   .sq.gone :global(.piece) {
-    opacity: 0.35;
+    opacity: 0.3;
   }
 
   .sq.gone {
-    outline: 1.5px dashed var(--x);
+    outline: 2px dashed var(--x);
     outline-offset: -5px;
   }
 
   .age {
     position: absolute;
     left: 3px;
-    top: 0;
-    font-size: 0.62rem;
-    font-weight: 600;
+    top: 1px;
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
+    line-height: 1;
     color: var(--muted);
   }
 
   .end {
-    padding-top: 2rem;
+    padding-top: 2.5rem;
+    border-top: 3px dashed var(--rule);
   }
 
   @media (min-width: 900px) {
     section {
-      grid-template-columns: 4.5rem minmax(0, 30rem) minmax(340px, 1fr);
+      grid-template-columns: 4rem minmax(0, 30rem) minmax(340px, 1fr);
       column-gap: 2rem;
     }
     .num {
-      font-size: 2.2rem;
+      font-size: 1.2rem;
+      padding: 0.6rem 0;
     }
     .fig {
       grid-column: 3;
       grid-row: 1;
       margin: 0.35rem 0 0;
-      padding-left: 2rem;
-      border-left: 1px solid var(--rule);
     }
   }
 </style>

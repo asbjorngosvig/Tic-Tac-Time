@@ -1,31 +1,85 @@
 /*
- * Theme: a tournament scoresheet. Light mode is manila paper with red and teal ink; dark mode is
- * the graphite case of a chess clock with cream type and brass fittings. All colours live here.
+ * Theme: an 8-bit arcade cabinet about time. Light mode is the day cabinet (mint sky, plum clock
+ * case, lime LCDs); dark mode is the night cabinet (midnight sky, cream type). Every page shares
+ * these tokens and the components below; all colours live here.
+ *
+ * Reusable pieces for pages:
+ *   .page        page column with the standard top padding
+ *   .kicker      small pixel label above a title (alias of .caps)
+ *   .page-title  big pixel headline (h1)
+ *   .lede        larger intro paragraph
+ *   .panel       pixel box: surface fill, ink border, hard shadow
+ *   .btn         outlined pixel button; .btn.primary = thick "start" button (+ .big); .btn.danger
+ *   .chip        small square tag link; .chip.locked + .lock for sections that aren't open yet
+ *   .caps        pixel small-caps label     .tabular  monospaced digits     .sr-only
+ *   .dither-top  checker-dither top edge in the element's --c colour (bands)
+ *   .blink       stepped blink (off under prefers-reduced-motion)
+ *   <PixelArrow dir="right|down"/>  and  lib/pixelFont.ts (bitmap text as one SVG path)
  */
 :root {
-  --bg: #efe8d8;
-  --surface: #f7f2e6;
-  --surface-2: #e4dbc7;
-  --text: #1c1a16;
-  --muted: #5f574a;
-  --rule: #c4b89e;
-  --ink: #1c1a16;
-  --x: #b5321f;
-  --o: #1f6f78;
-  --accent: #1c1a16;
-  --accent-text: #efe8d8;
-  --live: #d9a521;
-  --win: #d9a521;
-  --danger: #9e2a1a;
-  --cell: var(--bg);
-  --cell-hover: #e7dfcc;
-  --grid: #1c1a16;
-  --shadow: 3px 3px 0 var(--ink);
-  --radius: 2px;
+  /* Palette primitives. Bands run from calm (t10) to alarm (t0), like a clock running out. */
+  --a-sky: #cde7e4;
+  --a-t10: #d8ebd0;
+  --a-t8: #ebe6b4;
+  --a-t6: #f3d38c;
+  --a-t4: #f2b276;
+  --a-t2: #ec8f69;
+  --a-t0: #b8322b;
+  --a-ink: #1d1830;
+  --a-soft: #463d5e;
+  --a-alarm-text: #fff3df;
+  --a-case: #4b3a6b;
+  --a-case-hi: #6c5a91;
+  --a-case-lo: #362950;
+  --a-case-text: #f4ead6;
+  --a-lcd: #c3d79f;
+  --a-lcd-live: #d9eab4;
+  --a-lcd-ink: #1f2b14;
+  --a-lcd-dim: #465532;
+  --a-lcd-alarm: #b8322b;
+  --a-table: #8a5a3c;
+  --a-table-lo: #6c4229;
+  --a-spark: #ffffff;
+  --a-x: #c4321f;
+  --a-o: #0f6f6e;
+  /* Piece colours on the always-dark clock case. */
+  --a-x-bright: #ff7a5c;
+  --a-o-bright: #4fd1c5;
+  --a-amber: #f2b632;
+  /* Text on the clock case (plum in both themes). */
+  --a-danger-bright: #ffc2b5;
+  --a-outline: #120e1f;
 
-  --font-display: 'Archivo', 'Arial Narrow', sans-serif;
-  --font-text: 'Newsreader', Georgia, 'Times New Roman', serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  /* Semantic tokens used across pages. */
+  --bg: var(--a-sky);
+  --surface: #e6f3ef;
+  --surface-2: #b9dad4;
+  --text: var(--a-ink);
+  --muted: var(--a-soft);
+  --rule: #92b8b2;
+  --ink: var(--a-outline);
+  --x: var(--a-x);
+  --o: var(--a-o);
+  --accent: var(--text);
+  --accent-text: var(--bg);
+  --live: var(--a-amber);
+  --win: var(--a-amber);
+  /* Amber dark enough for borders and text on the light sky; plain amber at night. */
+  --live-strong: #7a5200;
+  /* Text on a solid --x / --o fill (result stamp). */
+  --on-mark: #ffffff;
+  --danger: #9e1f16;
+  --cell: var(--surface);
+  --cell-hover: #d4eae5;
+  --grid: var(--text);
+  --shadow: 4px 4px 0 var(--ink);
+  --radius: 0;
+
+  --font-pixel: 'Silkscreen', 'Courier New', monospace;
+  --font-term: 'VT323', 'Courier New', monospace;
+  --font-display: var(--font-pixel);
+  --font-text: var(--font-term);
+  --font-mono: var(--font-term);
 
   --gutter: 16px;
   --page: 1120px;
@@ -39,23 +93,38 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1b1d1a;
-    --surface: #252822;
-    --surface-2: #30342d;
-    --text: #ece4d2;
-    --muted: #a59d8c;
-    --rule: #3d4239;
-    --ink: #000000;
-    --x: #e8765c;
-    --o: #5fb3b0;
-    --accent: #ece4d2;
-    --accent-text: #1b1d1a;
-    --live: #e0b23e;
-    --win: #e0b23e;
-    --danger: #f08a6e;
-    --cell: #21241f;
-    --cell-hover: #2b2e28;
-    --grid: #8f897a;
+    --a-sky: #100f2a;
+    --a-t10: #151838;
+    --a-t8: #1c1b42;
+    --a-t6: #281c46;
+    --a-t4: #381c45;
+    --a-t2: #4b1b3e;
+    --a-t0: #6e1a2e;
+    --a-ink: #f4ead6;
+    --a-soft: #bcb0d2;
+    --a-case: #5b4785;
+    --a-case-hi: #7c68a8;
+    --a-case-lo: #3f2f62;
+    --a-lcd: #9fb57a;
+    --a-lcd-live: #c9e29a;
+    --a-lcd-ink: #17200f;
+    --a-lcd-dim: #2f3a20;
+    --a-lcd-alarm: #9e2219;
+    --a-table: #6e4630;
+    --a-table-lo: #4f301f;
+    --a-spark: #ffe9a8;
+    --a-x: #ff7a5c;
+    --a-o: #4fd1c5;
+    --a-outline: #05040f;
+
+    --surface: #1b1a3d;
+    --surface-2: #2a2856;
+    --rule: #3c3970;
+    --danger: #ff9b86;
+    --live-strong: var(--a-amber);
+    --on-mark: var(--bg);
+    --cell-hover: #26244f;
+    --shadow: 4px 4px 0 var(--ink);
   }
 }
 
@@ -77,17 +146,18 @@ body {
 }
 
 body {
-  -webkit-font-smoothing: antialiased;
+  font-size: 1.35rem;
+  line-height: 1.2;
 }
 
 h1,
 h2,
 h3 {
-  font-family: var(--font-display);
-  font-stretch: 72%;
-  font-weight: 800;
-  line-height: 0.95;
-  letter-spacing: -0.01em;
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   margin: 0;
 }
 
@@ -95,82 +165,222 @@ a {
   color: inherit;
 }
 
-button {
+button,
+input {
   font: inherit;
   color: inherit;
+}
+
+button {
   cursor: pointer;
 }
 
 :focus-visible {
-  outline: 2px solid var(--live);
-  outline-offset: 2px;
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
 }
 
-/* Small-caps mono label: the scoresheet's printed field names. */
-.caps {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-weight: 500;
-  letter-spacing: 0.12em;
+/* ---------- Page scaffolding ---------- */
+
+.page {
+  padding: 2.5rem 0 1rem;
+}
+
+.caps,
+.kicker {
+  font-family: var(--font-pixel);
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  line-height: 1.3;
   text-transform: uppercase;
   color: var(--muted);
 }
 
-.btn {
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  border: 1.5px solid var(--text);
-  background: transparent;
-  border-radius: var(--radius);
-  padding: 0.6rem 1rem;
-  transition:
-    background 120ms,
-    transform 80ms,
-    box-shadow 80ms;
+.page-title {
+  font-size: clamp(2rem, 9vw, 4.4rem);
+  letter-spacing: 0.04em;
+  line-height: 1.05;
 }
 
-.btn:hover:not(:disabled) {
-  background: var(--surface-2);
+.lede {
+  font-size: 1.6rem;
+  line-height: 1.15;
+  max-width: 34ch;
 }
 
-.btn:active:not(:disabled) {
-  transform: translate(1px, 1px);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+.panel {
+  background: var(--surface);
+  border: 3px solid var(--text);
   box-shadow: var(--shadow);
-}
-
-.btn.primary:hover:not(:disabled) {
-  background: var(--accent);
-  box-shadow: 1px 1px 0 var(--ink);
-  transform: translate(2px, 2px);
-}
-
-.btn.danger {
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
-.btn.danger.confirm {
-  background: var(--danger);
-  color: var(--bg);
 }
 
 .tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Checker-dither top edge: two rows of 8px squares in the element's --c colour. */
+.dither-top {
+  position: relative;
+}
+
+.dither-top::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -16px;
+  height: 16px;
+  background: conic-gradient(var(--c) 25%, transparent 0 50%, var(--c) 0 75%, transparent 0) 0 0 /
+    16px 16px;
+  pointer-events: none;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  font-family: var(--font-pixel);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: currentColor;
+  border: 2px solid currentColor;
+  background: transparent;
+  border-radius: 0;
+  padding: 0.7rem 1rem;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* The start button: thick outline, hard shadow that the button drops into when pressed. */
+.btn.primary {
+  border-width: 3px;
+  padding: 0.85rem 1.2rem;
+  box-shadow: 5px 5px 0 currentColor;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: transparent;
+  color: currentColor;
+}
+
+.btn.primary:hover:not(:disabled) .pixel-arrow {
+  animation: blink 0.6s steps(1) infinite;
+}
+
+.btn.primary:active:not(:disabled) {
+  transform: translate(5px, 5px);
+  box-shadow: 0 0 0 currentColor;
+}
+
+.btn.big {
+  font-size: clamp(1rem, 4.6vw, 1.35rem);
+  letter-spacing: 0.22em;
+  border-width: 4px;
+  padding: 1rem 1.5rem 1rem 1.2rem;
+  box-shadow: 6px 6px 0 currentColor;
+}
+
+.btn.big:active:not(:disabled) {
+  transform: translate(6px, 6px);
+}
+
+.btn.danger {
+  color: var(--danger);
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: transparent;
+  color: var(--danger);
+  border-style: dashed;
+}
+
+.btn.danger.confirm,
+.btn.danger.confirm:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--bg);
+  border-style: solid;
+  border-color: var(--danger);
+}
+
+/* ---------- Chips ---------- */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-pixel);
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--text);
+  border: 2px solid var(--text);
+  background: transparent;
+  padding: 0.5rem 0.65rem;
+}
+
+a.chip:hover,
+button.chip:hover {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.chip.locked {
+  border-style: dashed;
+  color: var(--muted);
+  border-color: var(--muted);
+}
+
+a.chip.locked:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.lock {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.3rem;
+  background: var(--muted);
+  color: var(--bg);
+}
+
+/* ---------- Motion ---------- */
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.blink {
+  animation: blink 1s steps(1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -179,4 +389,14 @@ button {
   *::after {
     transition: none !important;
   }
+  .blink,
+  .btn.primary:hover:not(:disabled) .pixel-arrow {
+    animation: none;
+  }
+}
+
+/* VT323 has one weight: emphasis is an amber marker stripe instead of synthetic bold. */
+strong {
+  font-weight: 400;
+  box-shadow: inset 0 -0.38em 0 color-mix(in srgb, var(--live) 55%, transparent);
 }

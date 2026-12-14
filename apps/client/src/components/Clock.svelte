@@ -2,6 +2,7 @@
   import type { Mark, PlayerView } from '@ttt/shared';
   import { MAX_PIECES } from '@ttt/shared';
   import { formatClock } from '../lib/format';
+  import { pixelPath, pixelWidth, PIXEL_ROWS } from '../lib/pixelFont';
   import Piece from './Piece.svelte';
   import { serverNow } from '../lib/timeSync';
 
@@ -40,13 +41,26 @@
       ? null
       : Math.max(0, Math.ceil((player.disconnectedAt + forfeitMs - now) / 1000)),
   );
+
+  // LCD digits in the site's bitmap font, centred in a fixed 13-pixel-wide window ("0:59").
+  const LCD_W = 13;
+  const text = $derived(formatClock(displayMs));
+  const digits = $derived(pixelPath(text, Math.floor((LCD_W - pixelWidth(text)) / 2), 0));
 </script>
 
-<!-- One face of a two-faced chess clock: the running side has its plunger raised. -->
+<!-- One face of a two-faced chess clock: the running side has its plunger raised and its LCD lit. -->
 <div class="face" class:active class:low data-mark={mark}>
   <span class="plunger" aria-hidden="true"></span>
   <div class="window">
-    <div class="time tabular" aria-live="off">{formatClock(displayMs)}</div>
+    <svg
+      class="lcd"
+      viewBox="-1 -1 {LCD_W + 2} {PIXEL_ROWS + 2}"
+      aria-hidden="true"
+      shape-rendering="crispEdges"
+    >
+      <path d={digits} />
+    </svg>
+    <span class="sr-only">{text}</span>
   </div>
   <div class="who">
     <span class="glyph"><Piece {mark} /></span>
@@ -71,111 +85,106 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.55rem;
     min-width: 0;
+    color: var(--a-case-text);
   }
 
+  /* Bright piece colours: the clock case is dark in both themes. */
   .face[data-mark='X'] {
-    --c: var(--x);
+    --c: var(--a-x-bright);
   }
 
   .face[data-mark='O'] {
-    --c: var(--o);
+    --c: var(--a-o-bright);
   }
 
-  /* Sits on top of the clock case (see .case in Game.svelte). */
+  /* Pokes out of the top of the case (see .case in Game.svelte): down when stopped, up when running. */
   .plunger {
     position: absolute;
     left: 50%;
     bottom: 100%;
     width: 44%;
-    height: 5px;
-    /* The case's padding (12px) plus its border (2px). */
-    margin-bottom: 14px;
+    height: 9px;
+    /* The case's padding (12px) plus its border (3px). */
+    margin-bottom: 15px;
     transform: translateX(-50%);
-    background: var(--text);
-    transition:
-      height 120ms,
-      background 120ms;
+    background: var(--c);
+    border: 3px solid var(--a-outline);
+    border-bottom: 0;
+    filter: brightness(0.6);
   }
 
   .active .plunger {
-    height: 14px;
-    background: var(--live);
-    outline: 1.5px solid var(--text);
+    height: 20px;
+    filter: none;
+    box-shadow: inset 0 3px 0 rgb(255 255 255 / 0.45);
   }
 
   .window {
-    background: var(--surface-2);
-    border: 1.5px solid var(--rule);
-    padding: 0.35rem 0.6rem 0.25rem;
-    transition:
-      background 120ms,
-      border-color 120ms;
+    background: var(--a-lcd);
+    border: 3px solid var(--a-outline);
+    padding: 0.45rem 0.5rem;
+  }
+
+  .lcd {
+    display: block;
+    width: 100%;
+    height: auto;
+    fill: var(--a-lcd-dim);
   }
 
   .active .window {
-    background: var(--bg);
-    border: 2px solid var(--text);
-    padding: calc(0.35rem - 0.5px) calc(0.6rem - 0.5px) calc(0.25rem - 0.5px);
+    background: var(--a-lcd-live);
+    box-shadow: 0 0 0 3px var(--c);
   }
 
-  .time {
-    font-size: clamp(2.1rem, 9.5vw, 3rem);
-    font-weight: 600;
-    line-height: 1.05;
-    letter-spacing: -0.02em;
-    text-align: center;
-    color: var(--muted);
+  .active .lcd {
+    fill: var(--a-lcd-ink);
   }
 
-  .active .time {
-    color: var(--text);
+  .low .lcd {
+    fill: var(--a-lcd-alarm);
   }
 
-  .low .time {
-    color: var(--danger);
-  }
-
+  /* Pips wrap under the name when the face is narrow, so the name never truncates. */
   .who {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.4rem 0.45rem;
     min-width: 0;
   }
 
   .glyph {
     flex: none;
-    width: 1rem;
-    height: 1rem;
+    width: 1.2rem;
+    height: 1.2rem;
   }
 
   .glyph :global(.piece) {
-    stroke-width: 16;
+    fill: var(--c);
   }
 
   .name {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.1em;
+    flex: 1 0 auto;
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .pieces {
     display: flex;
     gap: 3px;
+    margin-left: auto;
   }
 
   .pip {
-    width: 7px;
-    height: 7px;
-    border: 1.5px solid var(--c);
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--c);
   }
 
   .pip.filled {
@@ -183,14 +192,11 @@
   }
 
   .status {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    letter-spacing: 0.04em;
-    color: var(--muted);
+    font-size: 1.15rem;
+    line-height: 1;
   }
 
   .away {
-    color: var(--danger);
-    font-weight: 600;
+    color: var(--a-danger-bright);
   }
 </style>

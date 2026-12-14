@@ -1,35 +1,46 @@
 <script lang="ts">
   import type { Mark } from '@ttt/shared';
 
-  /** The X / O glyph, drawn the same way on the board, clocks, logo and rules figures. */
+  /** The X / O glyph, a 7×7 pixel sprite drawn the same way on the board, clocks, logo and rules. */
   let { mark, class: cls = '' }: { mark: Mark; class?: string } = $props();
+
+  const SPRITES: Record<Mark, string[]> = {
+    X: ['#.....#', '##...##', '.##.##.', '..###..', '.##.##.', '##...##', '#.....#'],
+    O: ['..###..', '.#####.', '##...##', '##...##', '##...##', '.#####.', '..###..'],
+  };
+
+  function path(rows: string[]): string {
+    let d = '';
+    rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) if (row[x] === '#') d += `M${x} ${y}h1v1h-1z`;
+    });
+    return d;
+  }
+
+  const PATHS: Record<Mark, string> = { X: path(SPRITES.X), O: path(SPRITES.O) };
 </script>
 
-{#if mark === 'X'}
-  <svg viewBox="0 0 100 100" class="piece x {cls}" aria-hidden="true">
-    <path d="M24 24 L76 76 M76 24 L24 76" />
-  </svg>
-{:else}
-  <svg viewBox="0 0 100 100" class="piece o {cls}" aria-hidden="true">
-    <circle cx="50" cy="50" r="27" />
-  </svg>
-{/if}
+<svg
+  viewBox="-2 -2 11 11"
+  class="piece {mark === 'X' ? 'x' : 'o'} {cls}"
+  aria-hidden="true"
+  shape-rendering="crispEdges"
+>
+  <path d={PATHS[mark]} />
+</svg>
 
 <style>
   .piece {
     display: block;
     width: 100%;
     height: 100%;
-    fill: none;
-    stroke-width: 12;
   }
 
   .x {
-    stroke: var(--x);
-    stroke-linecap: square;
+    fill: var(--x);
   }
 
   .o {
-    stroke: var(--o);
+    fill: var(--o);
   }
 </style>

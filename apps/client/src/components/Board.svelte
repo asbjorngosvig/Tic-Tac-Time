@@ -43,14 +43,16 @@
 </div>
 
 <style>
-  /* Drawn like a hash on paper: ink lines between the squares, no outer frame. */
+  /* A pixel cabinet screen: thick ink frame and grid lines, hard shadow. */
   .board {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 3px;
+    gap: 4px;
     width: 100%;
     aspect-ratio: 1;
     background: var(--grid);
+    border: 4px solid var(--grid);
+    box-shadow: var(--shadow);
   }
 
   .cell {
@@ -78,14 +80,15 @@
   }
 
   .cell.winning {
-    background: color-mix(in srgb, var(--win) 38%, var(--cell));
+    background: color-mix(in srgb, var(--win) 30%, var(--cell));
+    box-shadow: inset 0 0 0 5px var(--win);
   }
 
   .placed,
   .ghost,
   .preview {
     position: absolute;
-    inset: 14%;
+    inset: 10%;
     display: grid;
   }
 
@@ -95,15 +98,15 @@
   }
 
   .cell:hover .preview {
-    opacity: 0.2;
+    opacity: 0.25;
   }
 
   .fresh {
-    animation: pop 180ms cubic-bezier(0.3, 1.6, 0.6, 1);
+    animation: pop 180ms steps(3, jump-start);
   }
 
   .ghost {
-    animation: vanish 420ms ease-out forwards;
+    animation: vanish 420ms steps(4) forwards;
   }
 
   @keyframes pop {

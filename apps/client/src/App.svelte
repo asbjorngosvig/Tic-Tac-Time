@@ -36,17 +36,17 @@
   </a>
   <div class="right">
     {#if !room.connected}
-      <span class="offline caps" role="status">Reconnecting…</span>
+      <span class="chip offline" role="status">Reconnecting…</span>
     {/if}
     {#if router.page !== 'rules'}
       <a
-        class="nav caps"
+        class="chip nav"
         href="/rules"
         onclick={router.link}
         target={router.gameId ? '_blank' : null}>Rules</a
       >
     {/if}
-    <button class="sound caps" onclick={toggleMute} aria-pressed={!muted}>
+    <button class="chip sound" onclick={toggleMute} aria-pressed={!muted}>
       Sound <span class="state">{muted ? 'off' : 'on'}</span>
     </button>
   </div>
@@ -78,76 +78,62 @@
     gap: 1rem;
     max-width: var(--page);
     margin: 0 auto;
-    padding: 0.85rem var(--gutter) 0.7rem;
-    border-bottom: 3px double var(--text);
+    padding: 1rem var(--gutter) 0.85rem;
+    border-bottom: 3px solid var(--text);
   }
 
   .logo {
     display: flex;
     align-items: center;
     gap: 0.6rem;
+    min-height: 44px;
     text-decoration: none;
+  }
+
+  /* 44px tap targets for the header controls. */
+  .right .chip {
+    min-height: 44px;
   }
 
   .glyphs {
     display: flex;
-    gap: 1px;
+    gap: 2px;
   }
 
   .glyphs :global(.piece) {
-    width: 1.35rem;
-    height: 1.35rem;
-    stroke-width: 15;
+    width: 1.5rem;
+    height: 1.5rem;
   }
 
   .word {
-    font-family: var(--font-display);
-    font-stretch: 72%;
-    font-weight: 900;
-    font-size: 1.3rem;
-    letter-spacing: 0.01em;
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1rem;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
   }
 
   .right {
     display: flex;
     align-items: center;
-    gap: 1.25rem;
+    gap: 0.6rem;
   }
 
   .offline {
     color: var(--danger);
-  }
-
-  .nav {
-    text-decoration: none;
-    color: var(--text);
-  }
-
-  .nav:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .sound {
-    border: none;
-    background: none;
-    padding: 0.25rem 0;
-    color: var(--text);
+    border-color: var(--danger);
   }
 
   .state {
     display: inline-block;
     min-width: 3ch;
     text-align: left;
-    color: var(--muted);
   }
 
-  .sound[aria-pressed='true'] .state {
-    color: var(--text);
-    text-decoration: underline;
-    text-decoration-thickness: 2px;
-    text-underline-offset: 3px;
+  .sound[aria-pressed='false'] {
+    border-style: dashed;
+    color: var(--muted);
+    border-color: var(--muted);
   }
 
   main {
@@ -156,12 +142,9 @@
     padding: 0 var(--gutter) 4rem;
   }
 
-  @media (max-width: 420px) {
+  @media (max-width: 479px) {
     .word {
-      font-size: 1.1rem;
-    }
-    .right {
-      gap: 0.9rem;
+      display: none;
     }
   }
 </style>
