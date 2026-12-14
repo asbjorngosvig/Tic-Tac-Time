@@ -8,7 +8,10 @@ const STATIC_PAGES: Record<string, Page> = {
   '/leaderboards': 'leaderboards',
 };
 
-/** Minimal history router: `/`, `/rules`, `/play`, `/profile`, `/leaderboards` and `/game/:roomId`. */
+/**
+ * Minimal history router: `/`, `/rules`, `/play`, `/profile`, `/profile/:nickname`,
+ * `/leaderboards` and `/game/:roomId`.
+ */
 class Router {
   path = $state(location.pathname);
 
@@ -21,8 +24,15 @@ class Router {
     return m?.[1] ?? null;
   }
 
+  /** The nickname in `/profile/:nickname`, or null (your own profile, or another page). */
+  get profileName(): string | null {
+    const m = /^\/profile\/([A-Za-z0-9_-]+)\/?$/.exec(this.path);
+    return m?.[1] ?? null;
+  }
+
   get page(): Page {
     if (this.gameId) return 'game';
+    if (this.profileName) return 'profile';
     const path = this.path.length > 1 ? this.path.replace(/\/$/, '') : this.path;
     return STATIC_PAGES[path] ?? 'missing';
   }

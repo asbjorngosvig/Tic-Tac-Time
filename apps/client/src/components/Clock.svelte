@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Mark, PlayerView } from '@ttt/shared';
-  import { MAX_PIECES } from '@ttt/shared';
+  import { MAX_PIECES, formatRating } from '@ttt/shared';
   import { formatClock } from '../lib/format';
   import { pixelPath, pixelWidth, PIXEL_ROWS } from '../lib/pixelFont';
   import Piece from './Piece.svelte';
@@ -71,6 +71,15 @@
       {/each}
     </span>
   </div>
+  {#if player.profile}
+    <div class="ident">
+      <span class="nick">{player.profile.nickname}</span>
+      <span class="rating tabular"
+        >{formatRating(player.profile.rating, player.profile.provisional)}</span
+      >
+      {#if player.profile.provisional}<span class="sr-only">(provisional)</span>{/if}
+    </div>
+  {/if}
   {#if !player.joined}
     <div class="status">Waiting…</div>
   {:else if !player.connected}
@@ -189,6 +198,30 @@
 
   .pip.filled {
     background: var(--c);
+  }
+
+  /* Nickname + rating: VT323 keeps the name's case; long names are cut with an ellipsis. */
+  .ident {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    min-width: 0;
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+
+  .nick {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rating {
+    flex: none;
+    margin-left: auto;
+    color: var(--c);
   }
 
   .status {

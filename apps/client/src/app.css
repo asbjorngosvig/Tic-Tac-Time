@@ -12,6 +12,8 @@
  *   .btn         outlined pixel button; .btn.primary = thick "start" button (+ .big); .btn.danger
  *   .chip        small square tag link; .chip.locked + .lock for sections that aren't open yet
  *   .caps        pixel small-caps label     .tabular  monospaced digits     .sr-only
+ *   .field       form row: <label> + .input + .field-hint / .field-error (role="alert")
+ *   .input       pixel text input (ink border, surface fill)
  *   .dither-top  checker-dither top edge in the element's --c colour (bands)
  *   .blink       stepped blink (off under prefers-reduced-motion)
  *   <PixelArrow dir="right|down"/>  and  lib/pixelFont.ts (bitmap text as one SVG path)
@@ -244,6 +246,59 @@ button {
   background: conic-gradient(var(--c) 25%, transparent 0 50%, var(--c) 0 75%, transparent 0) 0 0 /
     16px 16px;
   pointer-events: none;
+}
+
+/* ---------- Forms ---------- */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.field label {
+  font-family: var(--font-pixel);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.input {
+  min-width: 0;
+  min-height: 44px;
+  font-family: var(--font-term);
+  font-size: 1.4rem;
+  line-height: 1;
+  padding: 0.35rem 0.6rem;
+  border: 3px solid var(--text);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.field-hint {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.1;
+  color: var(--muted);
+}
+
+.field-error {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.1;
+  color: var(--danger);
+}
+
+.field-error::before {
+  content: '! ';
+  font-family: var(--font-pixel);
+  font-weight: 700;
 }
 
 /* ---------- Buttons ---------- */

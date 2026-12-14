@@ -7,6 +7,8 @@
   import Game from './routes/Game.svelte';
   import Rules from './routes/Rules.svelte';
   import Queue from './routes/Queue.svelte';
+  import Profile from './routes/Profile.svelte';
+  import Leaderboards from './routes/Leaderboards.svelte';
   import Reserved from './routes/Reserved.svelte';
 
   let muted = $state(isMuted());
@@ -27,7 +29,8 @@
   } as const;
 
   $effect(() => {
-    document.title = TITLES[router.page];
+    const name = router.profileName;
+    document.title = name ? `${name} · Tic Tac Time` : TITLES[router.page];
   });
 </script>
 
@@ -64,11 +67,11 @@
   {:else if router.page === 'rules'}
     <Rules />
   {:else if router.page === 'profile'}
-    <Reserved kind="profile" />
+    <Profile />
   {:else if router.page === 'leaderboards'}
-    <Reserved kind="leaderboards" />
+    <Leaderboards />
   {:else if router.page === 'missing'}
-    <Reserved kind="missing" />
+    <Reserved />
   {:else}
     <Landing />
   {/if}

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Piece from '../components/Piece.svelte';
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
+  import RatedNote from '../components/RatedNote.svelte';
   import { queue } from '../lib/queue.svelte';
   import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
@@ -42,6 +43,7 @@
   </div>
 
   <TimeControlPicker bind:value={queue.timeControl} />
+  <RatedNote timeControl={queue.timeControl} />
 
   <dl>
     <div>

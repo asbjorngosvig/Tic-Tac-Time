@@ -1,18 +1,40 @@
 <script lang="ts">
   import { router } from '../lib/router.svelte';
-  import { END_REASON_TEXT, type GameResult, type Mark, type Role, type Seat } from '@ttt/shared';
+  import {
+    END_REASON_TEXT,
+    type GameResult,
+    type Mark,
+    type RatingChangeView,
+    type Role,
+    type Seat,
+  } from '@ttt/shared';
+  import { formatDelta } from '../lib/format';
 
   interface Props {
     result: GameResult;
     myMark: Mark | null;
     role: Role | null;
     rematch: Record<Seat, boolean>;
+    rated: boolean;
+    ratingChange: Record<Mark, RatingChangeView> | null;
     opponentConnected: boolean;
     onRematch: () => void;
     onHome: () => void;
   }
 
-  let { result, myMark, role, rematch, opponentConnected, onRematch, onHome }: Props = $props();
+  let {
+    result,
+    myMark,
+    role,
+    rematch,
+    rated,
+    ratingChange,
+    opponentConnected,
+    onRematch,
+    onHome,
+  }: Props = $props();
+
+  const delta = (c: RatingChangeView): string => formatDelta(c.after - c.before);
 
   const isPlayer = $derived(role === 'p1' || role === 'p2');
   const won = $derived(myMark !== null && result.winner === myMark);
@@ -48,6 +70,22 @@
     <div class="stamp">{END_REASON_TEXT[result.reason]}</div>
     <h2 id="result-title">{title}</h2>
     <p>{detail}</p>
+    {#if rated}
+      <p class="rating" role="status">
+        {#if !ratingChange}
+          Updating ratings…
+        {:else if myMark}
+          {@const c = ratingChange[myMark]}
+          Your rating <span class="tabular">{c.after}</span>
+          <span class="delta tabular" class:up={c.after > c.before}>{delta(c)}</span>
+        {:else}
+          X <span class="tabular">{ratingChange.X.after}</span>
+          <span class="delta tabular">{delta(ratingChange.X)}</span>
+          · O <span class="tabular">{ratingChange.O.after}</span>
+          <span class="delta tabular">{delta(ratingChange.O)}</span>
+        {/if}
+      </p>
+    {/if}
     <div class="actions">
       {#if isPlayer}
         <button class="btn primary" onclick={onRematch} disabled={iAsked || !opponentConnected}>
@@ -112,6 +150,16 @@
   p {
     margin: 0 0 1rem;
     color: var(--muted);
+  }
+
+  .rating {
+    margin-top: -0.5rem;
+    color: var(--text);
+  }
+
+  .delta {
+    font-size: 1.5rem;
+    margin-left: 0.15rem;
   }
 
   .actions {

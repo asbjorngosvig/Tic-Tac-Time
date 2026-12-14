@@ -112,6 +112,8 @@ export interface Snapshot {
   gameNumber: number;
   /** How long a disconnected player has to come back before forfeiting. */
   forfeitMs: number;
+  /** The room came from the quick-match queue (only those games can be rated). */
+  matched: boolean;
   /**
    * Whether the current game is rated (fixed when it starts). Before a game starts: whether it
    * will be. Only quick-match rooms between two different accounts are rated.

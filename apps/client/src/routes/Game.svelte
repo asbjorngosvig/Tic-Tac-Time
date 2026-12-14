@@ -134,6 +134,8 @@
             myMark={me}
             role={room.role}
             rematch={s.rematch}
+            rated={s.rated}
+            ratingChange={s.ratingChange}
             opponentConnected={me ? s.players[other(me)].connected : true}
             onRematch={() => void room.rematch()}
             onHome={() => router.go('/')}
@@ -148,6 +150,19 @@
     <aside class="sheet" aria-label="Scoresheet">
       <p class="caps sheet-head">
         Scoresheet <span class="room">{tc.name} {timeControlLabel(tc)} · Room {roomId}</span>
+      </p>
+      <p class="rated-line">
+        {#if s.rated}
+          <span class="chip rated">Rated · {tc.name}</span>
+          <span class="rated-note">Ratings change when the game ends.</span>
+        {:else}
+          <span class="chip casual">Casual</span>
+          <span class="rated-note">
+            {s.matched
+              ? 'Unrated: it takes two players with nicknames.'
+              : 'Link games are unrated.'}
+          </span>
+        {/if}
       </p>
 
       {#if s.phase === 'waiting'}
@@ -306,6 +321,29 @@
     color: var(--muted);
     letter-spacing: 0.06em;
     text-transform: none;
+  }
+
+  .rated-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+    margin: -0.6rem 0 0;
+  }
+
+  .chip.rated {
+    background: var(--text);
+    color: var(--bg);
+  }
+
+  .chip.casual {
+    border-style: dashed;
+  }
+
+  .rated-note {
+    font-size: 1.15rem;
+    line-height: 1.1;
+    color: var(--muted);
   }
 
   .invite {

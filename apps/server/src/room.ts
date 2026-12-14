@@ -413,6 +413,7 @@ export class Room {
       rematch: { ...this.rematch },
       gameNumber: this.gameNumber,
       forfeitMs: this.opts.forfeitMs,
+      matched: this.matched,
       rated: g ? this.rated : this.wouldBeRated(),
       ratingChange: this.phase === 'ended' ? this.ratingChange : null,
     };

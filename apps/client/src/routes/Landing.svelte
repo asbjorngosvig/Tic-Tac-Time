@@ -261,12 +261,8 @@
 
       <nav class="chips" aria-label="More">
         <a class="chip" href="/rules" onclick={router.link}>Rules</a>
-        <a class="chip locked" href="/profile" onclick={router.link}>
-          Profile <span class="lock">Locked</span>
-        </a>
-        <a class="chip locked" href="/leaderboards" onclick={router.link}>
-          Leaderboards <span class="lock">Locked</span>
-        </a>
+        <a class="chip" href="/profile" onclick={router.link}>Profile</a>
+        <a class="chip" href="/leaderboards" onclick={router.link}>Leaderboards</a>
       </nav>
 
       <a class="down" href="#countdown">
