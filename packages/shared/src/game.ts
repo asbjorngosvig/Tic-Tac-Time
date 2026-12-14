@@ -1,5 +1,10 @@
 import { BOARD_SIZE, MAX_PIECES, findWin, other, type Cell, type Mark } from './rules.js';
-import { DEFAULT_TIME_CONTROL, TIME_CONTROLS, incrementForMove, type TimeControl } from './timeControl.js';
+import {
+  DEFAULT_TIME_CONTROL,
+  TIME_CONTROLS,
+  incrementForMove,
+  type TimeControl,
+} from './timeControl.js';
 
 export type EndReason = 'line' | 'timeout' | 'resign' | 'abandon';
 

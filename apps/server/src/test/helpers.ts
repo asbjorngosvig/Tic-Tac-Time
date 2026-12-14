@@ -155,7 +155,10 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
       socket.once('queue:matched', ({ roomId }) => resolve(roomId)),
     );
     matched.catch(() => {});
-    const res = await socket.emitWithAck('queue:join', timeControl ? { token, timeControl } : { token });
+    const res = await socket.emitWithAck(
+      'queue:join',
+      timeControl ? { token, timeControl } : { token },
+    );
     if (!res.ok) throw new Error(`queue:join failed: ${res.error}`);
     return {
       socket,

@@ -58,9 +58,7 @@ const seconds = (ms: number): string => String(ms / 1000);
 
 /** Short label, e.g. "10 s · +2/+1", "5 s · +1", "30 s · +0". */
 export function timeControlLabel(tc: TimeControl): string {
-  const inc = tc.increments.length
-    ? tc.increments.map((s) => `+${seconds(s.ms)}`).join('/')
-    : '+0';
+  const inc = tc.increments.length ? tc.increments.map((s) => `+${seconds(s.ms)}`).join('/') : '+0';
   return `${seconds(tc.initialMs)} s · ${inc}`;
 }
 

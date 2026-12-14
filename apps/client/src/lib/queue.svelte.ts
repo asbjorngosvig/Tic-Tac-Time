@@ -1,7 +1,9 @@
+import type { TimeControlId } from '@ttt/shared';
 import { room } from './room.svelte';
 import { router } from './router.svelte';
 import { getSessionToken } from './session';
 import { socket } from './socket';
+import { timeControlPref } from './timeControl.svelte';
 
 /** Client side of the quick-match queue. The server pairs players; this only follows along. */
 class QueueStore {
@@ -38,6 +40,20 @@ class QueueStore {
     });
   }
 
+  /** The control to search in. Changing it while searching restarts the search there. */
+  get timeControl(): TimeControlId {
+    return timeControlPref.value;
+  }
+
+  set timeControl(tc: TimeControlId) {
+    if (tc === timeControlPref.value) return;
+    timeControlPref.value = tc;
+    if (!this.searching) return;
+    this.waiting = null;
+    this.startedAt = Date.now();
+    if (socket.connected) void this.send();
+  }
+
   join(): void {
     if (this.searching) return;
     this.searching = true;
@@ -61,7 +77,10 @@ class QueueStore {
   }
 
   private async send(): Promise<void> {
-    const res = await socket.emitWithAck('queue:join', { token: getSessionToken() });
+    const res = await socket.emitWithAck('queue:join', {
+      token: getSessionToken(),
+      timeControl: timeControlPref.value,
+    });
     if (!res.ok && this.searching) {
       this.reset();
       this.error =

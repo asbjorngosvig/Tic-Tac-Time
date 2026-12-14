@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Piece from '../components/Piece.svelte';
+  import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import { queue } from '../lib/queue.svelte';
   import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
@@ -40,6 +41,8 @@
     <span class="mark o"><Piece mark="O" /></span>
   </div>
 
+  <TimeControlPicker bind:value={queue.timeControl} />
+
   <dl>
     <div>
       <dt class="caps">Waiting</dt>
@@ -62,7 +65,8 @@
         <p class="note notice">{queue.notice}</p>
       {/if}
       <p class="note">
-        You'll be paired with the next player who searches. The game opens by itself.
+        You'll be paired with the next player who searches the same time control. The game opens by
+        itself.
       </p>
     {/if}
   </div>

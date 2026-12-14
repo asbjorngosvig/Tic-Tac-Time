@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { MAX_PIECES, incrementForMove, other, type Mark } from '@ttt/shared';
+  import {
+    MAX_PIECES,
+    TIME_CONTROLS,
+    describeIncrements,
+    incrementForMove,
+    other,
+    timeControlLabel,
+    type Mark,
+  } from '@ttt/shared';
   import Board from '../components/Board.svelte';
   import Clock from '../components/Clock.svelte';
   import Countdown from '../components/Countdown.svelte';
@@ -24,7 +32,8 @@
   const myTurn = $derived(playing && me !== null && s?.toMove === me);
   const mover = $derived(s ? s.players[s.toMove] : null);
   const moveNumber = $derived(mover ? mover.movesMade + 1 : 1);
-  const increment = $derived(incrementForMove(moveNumber));
+  const tc = $derived(TIME_CONTROLS[s?.timeControl ?? 'standard']);
+  const increment = $derived(incrementForMove(tc, moveNumber));
   const link = $derived(`${location.origin}/game/${roomId}`);
 
   function labelFor(mark: Mark): string {
@@ -135,7 +144,9 @@
     </div>
 
     <aside class="sheet" aria-label="Scoresheet">
-      <p class="caps sheet-head">Scoresheet <span class="room">Room {roomId}</span></p>
+      <p class="caps sheet-head">
+        Scoresheet <span class="room">{tc.name} {timeControlLabel(tc)} · Room {roomId}</span>
+      </p>
 
       {#if s.phase === 'waiting'}
         <section class="invite">
@@ -189,8 +200,8 @@
         <summary class="caps">Rules in brief</summary>
         <ol>
           <li>Three in a row wins. X moves first.</li>
-          <li>10 s each. Your clock only runs on your turn.</li>
-          <li>After your move: +2 s (your moves 1–10), +1 s (11–30), then +0.</li>
+          <li>{tc.initialMs / 1000} s each. Your clock only runs on your turn.</li>
+          <li>After your move: {describeIncrements(tc)} (counting your own moves).</li>
           <li>Max 3 pieces each — a 4th removes your oldest. You can't place on it.</li>
           <li>Clock at zero, resigning, or leaving for 30 s loses.</li>
         </ol>

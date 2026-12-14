@@ -1,6 +1,8 @@
 <script lang="ts">
   import { createRoom } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
+  import { timeControlPref } from '../lib/timeControl.svelte';
+  import TimeControlPicker from './TimeControlPicker.svelte';
 
   let { size = 'big' }: { size?: 'big' | 'normal' } = $props();
 
@@ -11,7 +13,7 @@
     busy = true;
     error = null;
     try {
-      const id = await createRoom();
+      const id = await createRoom(timeControlPref.value);
       router.go(`/game/${id}`);
     } catch {
       error = 'Could not reach the server. Try again in a moment.';
@@ -21,6 +23,7 @@
   }
 </script>
 
+<TimeControlPicker bind:value={timeControlPref.value} />
 <button class="btn primary create {size}" onclick={create} disabled={busy}>
   <span>{busy ? 'Setting up…' : 'Create game'}</span>
   <span class="arrow" aria-hidden="true">→</span>

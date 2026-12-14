@@ -2,13 +2,30 @@
 
 Real-time, two-player tic-tac-toe with chess clocks and a rolling three-piece limit.
 
-- 10 s each on the clock; only the player to move is ticking.
-- After each non-winning move the mover gets an increment based on **their own** move number:
-  moves 1–10 → +2 s, 11–30 → +1 s, 31+ → +0 s.
+- Chess clocks; only the player to move is ticking. In the default **Standard** time control
+  each player starts with 10 s.
+- After each non-winning move the mover gets an increment based on **their own** move number
+  (Standard: moves 1–10 → +2 s, 11–30 → +1 s, 31+ → +0 s). See [Time controls](#time-controls).
 - Each player has at most 3 pieces. Placing a 4th removes your oldest piece (which still counts
   as occupied, so you can't place on it). The UI never marks which piece is oldest.
 - You win with three in a row, or when your opponent flags, resigns, or stays disconnected for
   30 s. There are no draws.
+
+## Time controls
+
+Picked when creating a game or searching for a quick match; a room keeps its control across
+rematches. Presets are data (`TIME_CONTROLS` in `packages/shared/src/timeControl.ts`):
+
+| id         | Name     | Start | Increment (by the player's own move number) | Label          |
+| ---------- | -------- | ----- | ------------------------------------------- | -------------- |
+| `bullet`   | Bullet   | 5 s   | +1 s on moves 1–10, then +0                 | `5 s · +1`     |
+| `standard` | Standard | 10 s  | +2 s on 1–10, +1 s on 11–30, then +0        | `10 s · +2/+1` |
+| `rapid`    | Rapid    | 30 s  | none                                        | `30 s · +0`    |
+
+`standard` is the default (`DEFAULT_TIME_CONTROL`). Every schedule must end in a +0 phase (or
+have no increment): there are no draws, so clocks have to run down eventually. A unit test checks
+this for every preset. The client remembers the last choice in `localStorage`
+(`ttt.timeControl`).
 
 ## Stack
 
@@ -107,13 +124,13 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 
 | Event             | Payload                                  | Ack (success)                     | Errors                                                                                                    |
 | ----------------- | ---------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `room:create`     | `{}`                                     | `{ ok, roomId }`                  | `INVALID_PAYLOAD`                                                                                         |
+| `room:create`     | `{ timeControl? }` (default `standard`)  | `{ ok, roomId }`                  | `INVALID_PAYLOAD`                                                                                         |
 | `room:join`       | `{ roomId, token }` (token 16–128 chars) | `{ ok, role, snapshot }`          | `ROOM_NOT_FOUND`, `INVALID_PAYLOAD`                                                                       |
 | `game:move`       | `{ cell: 0–8 }`                          | `{ ok }`                          | `NOT_YOUR_TURN`, `OCCUPIED`, `GAME_OVER`, `NOT_PLAYING`, `NOT_A_PLAYER`, `NOT_IN_ROOM`, `INVALID_PAYLOAD` |
 | `game:resign`     | `{}`                                     | `{ ok }`                          | `NOT_PLAYING`, `GAME_OVER`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                 |
 | `rematch:request` | `{}`                                     | `{ ok }` (starts when both asked) | `NOT_ENDED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                |
 | `time:ping`       | `{ t0 }`                                 | `{ ok, t0, serverNow }`           | `INVALID_PAYLOAD`                                                                                         |
-| `queue:join`      | `{ token }`                              | `{ ok }`                          | `IN_GAME` (seated in a countdown/running game), `INVALID_PAYLOAD`                                         |
+| `queue:join`      | `{ token, timeControl? }`                | `{ ok }`                          | `IN_GAME` (seated in a countdown/running game), `INVALID_PAYLOAD`                                         |
 | `queue:leave`     | `{}`                                     | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
 
 `role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
@@ -127,6 +144,7 @@ spectates.
 {
   roomId: string;
   seq: number;                       // increases on every change; drop older snapshots
+  timeControl: 'bullet' | 'standard' | 'rapid'; // details in TIME_CONTROLS; fixed per room
   serverNow: number;                 // server time when the snapshot was built
   phase: 'waiting' | 'countdown' | 'playing' | 'ended';
   countdownEndsAt: number | null;
@@ -155,13 +173,17 @@ Live clock for the mover = `remainingMs − (serverTime − turnStartedAt)`.
 Quick match:
 
 - `queue:status` → `{ queued: boolean, waiting: number }`, sent to every queued socket whenever
-  the number of distinct players searching changes (and `queued: false` to a socket that leaves).
+  the number of distinct players searching **in its time control** changes (and `queued: false`
+  to a socket that leaves).
 - `queue:matched` → `{ roomId }`, sent to every queued socket of both paired players. The room
   already has their tokens in p1/p2 (longest-waiting player is p1), so they open `/game/:roomId`
   and `room:join` as usual; the countdown starts once both are connected.
 
-The queue is FIFO and keyed by session token: several tabs with one token count as one player and
-are never paired with each other. A socket leaves the queue on `queue:leave`, on `room:join`, and
+There is one FIFO queue per time control, and players are only paired within the same control;
+the matched room uses that control. Each queue is keyed by session token: several tabs with one
+token count as one player and are never paired with each other. A token sits in one queue at a
+time: queueing in another control (say from a second tab) moves the player, with all their
+sockets, to the back of that queue. A socket leaves the queue on `queue:leave`, on `room:join`, and
 on disconnect (the player stays queued while another of their sockets is).
 
 Both matched players must connect within 15 s (`MATCH_JOIN_DEADLINE_MS`). If the room hasn't

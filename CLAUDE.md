@@ -8,11 +8,14 @@ list.
 ## Game rules (source of truth — implement exactly)
 
 1. 3×3 board, X and O, X moves first. Three in a row wins (8 lines).
-2. Chess clocks: 10.0 s each. Only the mover's clock runs. After a move: stop the clock, add the
-   increment, start the opponent's clock.
-3. Increment by the **player's own** move number (X's 10th move = move 10, regardless of O):
-   moves 1–10 → +2 s, 11–30 → +1 s, 31+ → +0 s. (The original spec said "global", but the user's
-   clarification overrides it: count per player.)
+2. Chess clocks. Only the mover's clock runs. After a move: stop the clock, add the increment,
+   start the opponent's clock. The room's **time control** sets the start clock and increment
+   schedule; the default is **Standard**: 10.0 s each.
+3. Increment by the **player's own** move number (X's 10th move = move 10, regardless of O).
+   Standard: moves 1–10 → +2 s, 11–30 → +1 s, 31+ → +0 s. (The original spec said "global", but
+   the user's clarification overrides it: count per player.) Other presets: **Bullet** 5 s, +1 s on
+   moves 1–10, then +0; **Rapid** 30 s, no increment. Presets are data in `TIME_CONTROLS`; every
+   schedule must end in a +0 phase (no draws, so clocks must run down), and a test enforces it.
 4. Max 3 pieces per player. Placing a 4th removes that player's oldest piece as part of the move.
 5. Clock reaching 0 → immediate loss.
 
@@ -30,10 +33,13 @@ devtools either. Keep it that way.
 
 ```
 packages/shared/src/
-  rules.ts      Mark/Cell types, WIN_LINES, findWin, incrementForMove, constants
-  game.ts       GameState + pure functions: createGame, applyMove, checkTimeout, resign, abandon,
+  rules.ts      Mark/Cell types, WIN_LINES, findWin, constants
+  timeControl.ts  TimeControl data (TIME_CONTROLS: bullet/standard/rapid, DEFAULT_TIME_CONTROL),
+                incrementForMove(tc, n), timeControlLabel ("10 s · +2/+1"), describeIncrements
+  game.ts       GameState (carries its TimeControl) + pure functions: createGame(startedAt, tc),
+                applyMove, checkTimeout, resign, abandon,
                 remainingAt, msUntilTimeout. No I/O, no timers, no Date.now(): time is a parameter.
-  protocol.ts   zod schemas for client→server payloads, Snapshot/PlayerView types, ErrorCode,
+  protocol.ts   zod schemas for client→server payloads (timeControlIdSchema), Snapshot/PlayerView types, ErrorCode,
                 typed ClientToServerEvents / ServerToClientEvents
   *.test.ts     Vitest unit tests
 apps/server/src/
@@ -41,17 +47,19 @@ apps/server/src/
   app.ts        createApp(): http server + sirv (serves the built client with a fallback for page
                 routes) + Socket.IO + /healthz
   clock.ts      Clock interface; createSystemClock(); ManualClock (fake time for tests)
-  room.ts       Room: seats/tokens, phases (waiting→countdown→playing→ended), turn timer,
+  room.ts       Room: time control (fixed per room), seats/tokens, phases (waiting→countdown→playing→ended), turn timer,
                 30 s forfeit timer, rematch (swaps X/O), snapshot(), isExpired()
   roomManager.ts  create/get rooms, sweep expired rooms every 30 s. Doesn't depend on
                 Socket.IO
-  matchmaker.ts Matchmaker: quick-match FIFO keyed by session token (member ids = socket ids);
+  matchmaker.ts Matchmaker: one quick-match FIFO per time control, keyed by session token (member
+                ids = socket ids; a token is in one queue at a time);
                 pairs two distinct tokens → rooms.create() → claims p1/p2 → onMatched; 15 s join
                 deadline → onNoShow + room removed. No Socket.IO
   socket.ts     event handlers; `handler()` wrapper validates with zod and always replies via
                 the ack; ignores events with no ack callback
   test/         helpers.ts (harness: real server + real socket.io-client + ManualClock;
-                h.queue() for queue clients), game.int.test.ts, queue.int.test.ts
+                h.queue() for queue clients), game.int.test.ts, queue.int.test.ts,
+                timeControl.int.test.ts
 apps/client/src/
   main.ts, App.svelte (header, mute toggle, page switch), app.css (all colour/font tokens,
                 light "manila" + dark "clock case"; fonts are <link>ed in index.html)
@@ -59,9 +67,10 @@ apps/client/src/
                 incrementForMove), Reserved (/profile, /leaderboards, unknown paths: no fake data),
                 Game (clock case, board, scoresheet, resign, invite), Queue (/play: searching
                 screen, elapsed time, players searching, Cancel)
-  components/   Board, Clock (one chess-clock face; redraws every animation frame, tenths under
+  components/   TimeControlPicker (radio group, bind:value; in CreateGame and Queue), Board, Clock (one chess-clock face; redraws every animation frame, tenths under
                 10 s), Piece (X/O SVG used everywhere), CreateGame, Countdown, ResultOverlay
-  lib/          socket.ts (one shared socket), queue.svelte.ts (quick-match store: join/leave,
+  lib/          socket.ts (one shared socket), timeControl.svelte.ts (last-picked control, in
+                localStorage), queue.svelte.ts (quick-match store: join/leave,
                 re-joins after reconnect, router.go('/game/:id') on queue:matched), room.svelte.ts (state store; rejoins on reconnect;
                 triggers sounds), timeSync.ts (5 pings, keep the lowest-round-trip sample, estimate
                 server-clock offset), session.ts (token in localStorage, read once per page load),
@@ -89,8 +98,12 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
 - **Cleanup:** a room is deleted 60 s after both players have left (when not mid-game), or after
   10 min of inactivity. Rooms are in memory only, so run a single process.
 - Every client→server event uses a Socket.IO ack: `{ ok: true, ... } | { ok: false, error }`.
-- **Quick match:** `queue:join {token}` / `queue:leave {}`; the server sends
-  `queue:status {queued, waiting}` to queued sockets and `queue:matched {roomId}` to both
+- **Time controls:** `room:create {timeControl?}` and `queue:join {token, timeControl?}` (default
+  `standard`). The Snapshot carries `timeControl` (an id; clients look it up in `TIME_CONTROLS`).
+  Room option `initialClockMs` (default `null`) overrides the start clock, for tests only.
+- **Quick match:** `queue:join {token, timeControl?}` / `queue:leave {}`; players are paired only
+  within the same time control. The server sends `queue:status {queued, waiting}` (that control's
+  count) to queued sockets and `queue:matched {roomId}` to both
   players' sockets. The room's seats are pre-claimed for the two tokens; clients then use the normal `room:join`.
   Leaving: `queue:leave`, `room:join`, or disconnect (if no other socket with that token is
   queued). `queue:join` is refused with `IN_GAME` while the token holds a seat in a
@@ -105,7 +118,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (66 tests)
+pnpm test           # Vitest projects: shared + server (95 tests)
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
 pnpm format         # Prettier (+ svelte plugin); format:check in CI
@@ -160,5 +173,8 @@ reconnect after a refresh, spectators).
 
 Quick match (`/play`) is built and verified in a browser (two players queue → same game →
 starts; Cancel). The front page has no entry button yet.
+
+Time controls (Bullet / Standard / Rapid) are built and verified in a browser: picker on create
+and `/play`, bullet and rapid games, a bullet queue match, and no cross-control matching.
 
 Out of scope for now: accounts, ratings, chat.
