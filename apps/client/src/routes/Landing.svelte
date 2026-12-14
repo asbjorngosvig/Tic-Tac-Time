@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { INITIAL_CLOCK_MS, incrementForMove } from '@ttt/shared';
+  import { DEFAULT_TIME_CONTROL, TIME_CONTROLS, incrementForMove } from '@ttt/shared';
+
+  // The demo clock shows the default (Standard) control.
+  const TC = TIME_CONTROLS[DEFAULT_TIME_CONTROL];
   import CreateGame from '../components/CreateGame.svelte';
   import PixelArrow from '../components/PixelArrow.svelte';
   import { router } from '../lib/router.svelte';
@@ -21,7 +24,7 @@
   /* ---------- Attract-mode chess clock ---------- */
 
   // Two clocks playing a pretend game by the real rules, like an arcade cabinet's demo loop.
-  const SECS = INITIAL_CLOCK_MS;
+  const SECS = TC.initialMs;
   let times = $state([SECS, SECS - 600]);
   let side = $state(0);
   let flagged = $state(false);
@@ -81,7 +84,7 @@
       turnLeft -= dt;
       if (turnLeft <= 0) {
         moves[side]! += 1;
-        times[side] = t + incrementForMove(moves[side]!);
+        times[side] = t + incrementForMove(TC, moves[side]!);
         side = side === 0 ? 1 : 0;
         turnLeft = 1100 + Math.random() * 2600;
       }
@@ -105,7 +108,7 @@
 
   /* ---------- The countdown (scroll = time running out) ---------- */
 
-  const inc = (n: number): number => incrementForMove(n) / 1000;
+  const inc = (n: number): number => incrementForMove(TC, n) / 1000;
 
   type Marker = { t: number; title: string; body: string; board?: boolean };
   const markers: Marker[] = [

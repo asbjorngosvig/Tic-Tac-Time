@@ -9,7 +9,10 @@ import {
   resign,
   type GameState,
 } from './game.js';
-import { WIN_LINES, findWin, incrementForMove, type Cell, type Mark } from './rules.js';
+import { WIN_LINES, findWin, type Cell, type Mark } from './rules.js';
+import { TIME_CONTROLS, incrementForMove } from './timeControl.js';
+
+const standard = TIME_CONTROLS.standard;
 
 /** Plays moves alternately starting with X, `stepMs` apart. Throws on any rejected move. */
 function play(cells: number[], stepMs = 100, start = 0): { state: GameState; now: number } {
@@ -111,12 +114,12 @@ describe('move validation', () => {
 
 describe('clocks and increments', () => {
   it('follows the increment schedule per player move number', () => {
-    expect(incrementForMove(1)).toBe(2000);
-    expect(incrementForMove(10)).toBe(2000);
-    expect(incrementForMove(11)).toBe(1000);
-    expect(incrementForMove(30)).toBe(1000);
-    expect(incrementForMove(31)).toBe(0);
-    expect(incrementForMove(100)).toBe(0);
+    expect(incrementForMove(standard, 1)).toBe(2000);
+    expect(incrementForMove(standard, 10)).toBe(2000);
+    expect(incrementForMove(standard, 11)).toBe(1000);
+    expect(incrementForMove(standard, 30)).toBe(1000);
+    expect(incrementForMove(standard, 31)).toBe(0);
+    expect(incrementForMove(standard, 100)).toBe(0);
   });
 
   it('deducts elapsed time and adds the increment after a move', () => {

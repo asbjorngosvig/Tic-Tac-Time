@@ -5,6 +5,7 @@ import sirv from 'sirv';
 import { Server } from 'socket.io';
 import { createSystemClock, type Clock } from './clock.js';
 import { DEFAULT_ROOM_OPTIONS, type RoomOptions } from './room.js';
+import { Matchmaker } from './matchmaker.js';
 import { RoomManager } from './roomManager.js';
 import { attachSocketHandlers, type GameServer } from './socket.js';
 
@@ -19,6 +20,7 @@ export interface App {
   http: HttpServer;
   io: GameServer;
   rooms: RoomManager;
+  matchmaker: Matchmaker;
   listen(port: number, host?: string): Promise<number>;
   close(): Promise<void>;
 }
@@ -26,6 +28,7 @@ export interface App {
 export function createApp(opts: AppOptions = {}): App {
   const clock = opts.clock ?? createSystemClock();
   const rooms = new RoomManager(clock, { ...DEFAULT_ROOM_OPTIONS, ...opts.roomOptions });
+  const matchmaker = new Matchmaker(rooms, clock);
 
   const serveStatic =
     opts.staticDir && existsSync(opts.staticDir)
@@ -47,12 +50,13 @@ export function createApp(opts: AppOptions = {}): App {
   });
 
   const io: GameServer = new Server(http, { serveClient: false });
-  attachSocketHandlers(io, rooms, clock);
+  attachSocketHandlers(io, rooms, matchmaker, clock);
 
   return {
     http,
     io,
     rooms,
+    matchmaker,
     listen: (port, host) =>
       new Promise((resolve, reject) => {
         http.once('error', reject);
@@ -62,6 +66,7 @@ export function createApp(opts: AppOptions = {}): App {
         });
       }),
     close: async () => {
+      matchmaker.close();
       rooms.close();
       await new Promise<void>((resolve) => void io.close(() => resolve()));
     },

@@ -1,5 +1,6 @@
 import {
-  INITIAL_CLOCK_MS,
+  DEFAULT_TIME_CONTROL,
+  TIME_CONTROLS,
   abandon,
   applyMove,
   checkTimeout,
@@ -14,11 +15,14 @@ import {
   type Role,
   type Seat,
   type Snapshot,
+  type TimeControl,
+  type TimeControlId,
 } from '@ttt/shared';
 import type { Clock, TimerHandle } from './clock.js';
 
 export interface RoomOptions {
-  initialClockMs: number;
+  /** Test hook: overrides the time control's starting clock when set. */
+  initialClockMs: number | null;
   countdownMs: number;
   /** A disconnected player forfeits after this long during a game. */
   forfeitMs: number;
@@ -31,7 +35,7 @@ export interface RoomOptions {
 }
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
-  initialClockMs: INITIAL_CLOCK_MS,
+  initialClockMs: null,
   countdownMs: 3000,
   forfeitMs: 30_000,
   emptyGraceMs: 60_000,
@@ -61,6 +65,8 @@ export class Room {
   private emptySince: number | null;
   private countdownTimer: TimerHandle | null = null;
   private turnTimer: TimerHandle | null = null;
+  /** Fixed for the room's lifetime, so rematches keep it. */
+  private readonly tc: TimeControl;
 
   /** Called whenever the public state changes; the transport broadcasts a snapshot. */
   onChange: () => void = () => {};
@@ -69,7 +75,10 @@ export class Room {
     readonly id: string,
     private readonly clock: Clock,
     private readonly opts: RoomOptions = DEFAULT_ROOM_OPTIONS,
+    readonly timeControl: TimeControlId = DEFAULT_TIME_CONTROL,
   ) {
+    const tc = TIME_CONTROLS[timeControl];
+    this.tc = opts.initialClockMs === null ? tc : { ...tc, initialMs: opts.initialClockMs };
     this.markOf = opts.pickFirstX() ? { p1: 'X', p2: 'O' } : { p1: 'O', p2: 'X' };
     this.lastActivity = clock.now();
     this.emptySince = clock.now();
@@ -125,6 +134,20 @@ export class Room {
     this.changed();
   }
 
+  /** A countdown or game is in progress. */
+  get live(): boolean {
+    return this.phase === 'countdown' || this.phase === 'playing';
+  }
+
+  /** Neither a countdown nor a game has started yet (players still gathering). */
+  get unstarted(): boolean {
+    return this.phase === 'waiting' && this.gameNumber === 0;
+  }
+
+  holdsSeat(token: string): boolean {
+    return SEATS.some((s) => this.seats[s]?.token === token);
+  }
+
   private isConnected(seat: Seat): boolean {
     return (this.seats[seat]?.connections ?? 0) > 0;
   }
@@ -147,7 +170,7 @@ export class Room {
   private startGame(): void {
     this.countdownTimer = null;
     this.countdownEndsAt = null;
-    this.game = createGame(this.clock.now(), this.opts.initialClockMs);
+    this.game = createGame(this.clock.now(), this.tc);
     this.gameNumber += 1;
     this.phase = 'playing';
     this.rematch = { p1: false, p2: false };
@@ -279,7 +302,7 @@ export class Room {
         joined: this.seats[seat] !== null,
         connected: this.isConnected(seat),
         disconnectedAt: this.seats[seat]?.disconnectedAt ?? null,
-        remainingMs: p?.remainingMs ?? this.opts.initialClockMs,
+        remainingMs: p?.remainingMs ?? this.tc.initialMs,
         movesMade: p?.movesMade ?? 0,
         pieceCount: p?.pieces.length ?? 0,
       };
@@ -288,6 +311,7 @@ export class Room {
     return {
       roomId: this.id,
       seq: this.seq,
+      timeControl: this.timeControl,
       serverNow: this.clock.now(),
       phase: this.phase,
       countdownEndsAt: this.countdownEndsAt,

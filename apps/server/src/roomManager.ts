@@ -1,13 +1,11 @@
 import { randomBytes } from 'node:crypto';
+import { DEFAULT_TIME_CONTROL, type TimeControlId } from '@ttt/shared';
 import type { Clock, TimerHandle } from './clock.js';
 import { DEFAULT_ROOM_OPTIONS, Room, type RoomOptions } from './room.js';
 
 const SWEEP_INTERVAL_MS = 30_000;
 
-/**
- * Owns all rooms. Transport-agnostic: a future quick-match queue can pair two players by
- * calling `create()` and handing both the room id.
- */
+/** Owns all rooms. Transport-agnostic (the quick-match `Matchmaker` calls `create()`). */
 export class RoomManager {
   private rooms = new Map<string, Room>();
   private sweepTimer: TimerHandle | null = null;
@@ -22,11 +20,11 @@ export class RoomManager {
     this.scheduleSweep();
   }
 
-  create(): Room {
+  create(timeControl: TimeControlId = DEFAULT_TIME_CONTROL): Room {
     let id: string;
     do id = randomBytes(6).toString('base64url');
     while (this.rooms.has(id));
-    const room = new Room(id, this.clock, this.roomOptions);
+    const room = new Room(id, this.clock, this.roomOptions, timeControl);
     this.rooms.set(id, room);
     this.onRoomCreated(room);
     return room;
@@ -34,6 +32,17 @@ export class RoomManager {
 
   get(id: string): Room | undefined {
     return this.rooms.get(id);
+  }
+
+  remove(id: string): void {
+    this.rooms.get(id)?.dispose();
+    this.rooms.delete(id);
+  }
+
+  /** The room where `token` holds a seat in a countdown or running game, if any. */
+  liveRoomOf(token: string): Room | undefined {
+    for (const room of this.rooms.values()) if (room.live && room.holdsSeat(token)) return room;
+    return undefined;
   }
 
   get size(): number {

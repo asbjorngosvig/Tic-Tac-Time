@@ -1,4 +1,4 @@
-import type { ErrorCode, Mark, Role, Snapshot } from '@ttt/shared';
+import type { ErrorCode, Mark, Role, Snapshot, TimeControlId } from '@ttt/shared';
 import { getSessionToken } from './session';
 import { socket } from './socket';
 import { play } from './sound';
@@ -110,8 +110,8 @@ class RoomStore {
 
 export const room = new RoomStore();
 
-export async function createRoom(): Promise<string> {
-  const res = await socket.timeout(5000).emitWithAck('room:create', {});
+export async function createRoom(timeControl: TimeControlId): Promise<string> {
+  const res = await socket.timeout(5000).emitWithAck('room:create', { timeControl });
   if (!res.ok) throw new Error(res.error);
   return res.roomId;
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Mark } from '@ttt/shared';
-  import { incrementForMove } from '@ttt/shared';
+  import { TIME_CONTROLS, incrementForMove } from '@ttt/shared';
   import CreateGame from '../components/CreateGame.svelte';
   import Piece from '../components/Piece.svelte';
   import PixelArrow from '../components/PixelArrow.svelte';
@@ -22,7 +22,10 @@
 
   // Increment schedule, straight from the shared rules so the chart can't drift from the game.
   const CHART_MOVES = 36;
-  const bars = Array.from({ length: CHART_MOVES }, (_, i) => incrementForMove(i + 1) / 1000);
+  const bars = Array.from(
+    { length: CHART_MOVES },
+    (_, i) => incrementForMove(TIME_CONTROLS.standard, i + 1) / 1000,
+  );
   const BAR_W = 10;
   const UNIT_H = 34;
   const BASE = 88;
@@ -71,9 +74,14 @@
     <div class="body">
       <h2>The clocks</h2>
       <p>
-        Each player starts with <strong>10.0 seconds</strong>. Only the clock of the player to move
-        runs. When you place a piece your clock stops, your increment is added, and your opponent's
-        clock starts. If your clock reaches zero, you lose at once.
+        In the default <strong>Standard</strong> time control, each player starts with
+        <strong>10.0 seconds</strong>. Only the clock of the player to move runs. When you place a
+        piece your clock stops, your increment is added, and your opponent's clock starts. If your
+        clock reaches zero, you lose at once.
+      </p>
+      <p>
+        You can also pick <strong>Bullet</strong> (5 s, +1 s on your moves 1–10, then +0) or
+        <strong>Rapid</strong> (30 s, no increment) when you create a game or search for one.
       </p>
       <p class="example panel">
         <span class="caps">Example</span>
@@ -127,8 +135,8 @@
         <text class="axis-label" x="42" y="126">your move number</text>
       </svg>
       <figcaption id="fig2">
-        <span class="caps">Fig. 2</span> Moves 1–10 add 2 s, moves 11–30 add 1 s, and from move 31 on
-        you get nothing.
+        <span class="caps">Fig. 2</span> Standard: moves 1–10 add 2 s, moves 11–30 add 1 s, and from move
+        31 on you get nothing.
       </figcaption>
     </figure>
   </section>

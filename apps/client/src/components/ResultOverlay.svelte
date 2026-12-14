@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { router } from '../lib/router.svelte';
   import { END_REASON_TEXT, type GameResult, type Mark, type Role, type Seat } from '@ttt/shared';
 
   interface Props {
@@ -55,6 +56,8 @@
       {/if}
       <button class="btn" onclick={onHome}>New game</button>
     </div>
+    <!-- Shown to spectators too on purpose: watching a game is a natural moment to want one. -->
+    <a class="find" href="/play" onclick={router.link}>Find a new opponent</a>
     {#if isPlayer && theyAsked && !iAsked}
       <p class="hint">Your opponent wants a rematch. Colours swap.</p>
     {:else if isPlayer && !opponentConnected}
@@ -120,6 +123,16 @@
   .actions .btn {
     flex: 1 1 auto;
     padding-inline: 0.7rem;
+  }
+
+  .find {
+    display: inline-block;
+    margin-top: 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-underline-offset: 4px;
   }
 
   .hint {
