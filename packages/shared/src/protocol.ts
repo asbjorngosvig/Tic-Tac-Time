@@ -16,10 +16,12 @@ export const joinRoomSchema = z.object({ roomId: roomIdSchema, token: tokenSchem
 export const moveSchema = z.object({ cell: z.number().int().min(0).max(8) }).strict();
 export const emptySchema = z.object({}).strict();
 export const pingSchema = z.object({ t0: z.number().finite() }).strict();
+export const queueJoinSchema = z.object({ token: tokenSchema }).strict();
 
 export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
 export type MovePayload = z.infer<typeof moveSchema>;
 export type PingPayload = z.infer<typeof pingSchema>;
+export type QueueJoinPayload = z.infer<typeof queueJoinSchema>;
 
 // ---------------------------------------------------------------------------
 // Server → client
@@ -75,6 +77,12 @@ export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: ErrorCode
 
 export type CreateRoomAck = Ack<{ roomId: string }>;
 export type JoinRoomAck = Ack<{ role: Role; snapshot: Snapshot }>;
+/** Quick-match queue state for one socket. `waiting` counts distinct players searching. */
+export interface QueueStatus {
+  queued: boolean;
+  waiting: number;
+}
+
 export type PingAck = Ack<{ t0: number; serverNow: number }>;
 
 export interface ClientToServerEvents {
@@ -84,10 +92,15 @@ export interface ClientToServerEvents {
   'game:resign': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
   'rematch:request': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
   'time:ping': (payload: PingPayload, ack: (res: PingAck) => void) => void;
+  'queue:join': (payload: QueueJoinPayload, ack: (res: Ack) => void) => void;
+  'queue:leave': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
 }
 
 export interface ServerToClientEvents {
   'room:state': (snapshot: Snapshot) => void;
+  /** Sent to every queued socket of both players once a pair is found. */
+  'queue:matched': (payload: { roomId: string }) => void;
+  'queue:status': (status: QueueStatus) => void;
 }
 
 export const END_REASON_TEXT: Record<EndReason, string> = {

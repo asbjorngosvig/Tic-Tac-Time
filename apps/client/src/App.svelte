@@ -6,6 +6,7 @@
   import Landing from './routes/Landing.svelte';
   import Game from './routes/Game.svelte';
   import Rules from './routes/Rules.svelte';
+  import Queue from './routes/Queue.svelte';
   import Reserved from './routes/Reserved.svelte';
 
   let muted = $state(isMuted());
@@ -21,6 +22,7 @@
     profile: 'Profile · Tic Tac Time',
     leaderboards: 'Leaderboards · Tic Tac Time',
     game: 'Game · Tic Tac Time',
+    queue: 'Finding an opponent · Tic Tac Time',
     missing: 'Not found · Tic Tac Time',
   } as const;
 
@@ -57,6 +59,8 @@
     {#key router.gameId}
       <Game roomId={router.gameId} />
     {/key}
+  {:else if router.page === 'queue'}
+    <Queue />
   {:else if router.page === 'rules'}
     <Rules />
   {:else if router.page === 'profile'}

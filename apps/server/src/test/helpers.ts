@@ -4,6 +4,7 @@ import type {
   ClientToServerEvents,
   JoinRoomAck,
   Role,
+  QueueStatus,
   ServerToClientEvents,
   Snapshot,
 } from '@ttt/shared';
@@ -28,6 +29,18 @@ export interface TestClient {
   close: () => void;
 }
 
+export interface QueueClient {
+  socket: TestSocket;
+  token: string;
+  /** Resolves with the room id from `queue:matched`. */
+  matched: Promise<string>;
+  /** Every `queue:status` received, oldest first. */
+  statuses: QueueStatus[];
+  /** Resolves with the first status (already received or future) matching `pred`. */
+  waitForStatus: (pred: (s: QueueStatus) => boolean) => Promise<QueueStatus>;
+  close: () => void;
+}
+
 export interface Harness {
   app: App;
   clock: ManualClock;
@@ -35,6 +48,9 @@ export interface Harness {
   clients: TestClient[];
   connect: (roomId: string, token?: string) => Promise<TestClient>;
   createRoom: () => Promise<string>;
+  /** Connects a socket and sends `queue:join` with `token` (fresh by default). */
+  queue: (token?: string) => Promise<QueueClient>;
+  rawSocket: () => Promise<TestSocket>;
   /** Creates a room, joins two players, and waits until the game is running. */
   startGame: () => Promise<{ roomId: string; x: TestClient; o: TestClient }>;
   close: () => Promise<void>;
@@ -113,6 +129,50 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     return res.roomId;
   };
 
+  const sockets: TestSocket[] = [];
+
+  const queue = async (token: string = randomUUID()): Promise<QueueClient> => {
+    const socket = await rawSocket();
+    sockets.push(socket);
+    const statuses: QueueStatus[] = [];
+    const waiters: { pred: (s: QueueStatus) => boolean; resolve: (s: QueueStatus) => void }[] = [];
+    socket.on('queue:status', (s) => {
+      statuses.push(s);
+      for (const w of [...waiters]) {
+        if (w.pred(s)) {
+          waiters.splice(waiters.indexOf(w), 1);
+          w.resolve(s);
+        }
+      }
+    });
+    const matched = new Promise<string>((resolve) =>
+      socket.once('queue:matched', ({ roomId }) => resolve(roomId)),
+    );
+    matched.catch(() => {});
+    const res = await socket.emitWithAck('queue:join', { token });
+    if (!res.ok) throw new Error(`queue:join failed: ${res.error}`);
+    return {
+      socket,
+      token,
+      matched,
+      statuses,
+      waitForStatus: (pred) =>
+        new Promise((resolve, reject) => {
+          const latest = statuses[statuses.length - 1];
+          if (latest && pred(latest)) return resolve(latest);
+          const timer = setTimeout(() => reject(new Error('timed out waiting for status')), 3000);
+          waiters.push({
+            pred,
+            resolve: (s) => {
+              clearTimeout(timer);
+              resolve(s);
+            },
+          });
+        }),
+      close: () => socket.disconnect(),
+    };
+  };
+
   const startGame = async (): Promise<{ roomId: string; x: TestClient; o: TestClient }> => {
     const roomId = await createRoom();
     const x = await connect(roomId);
@@ -133,9 +193,16 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     clients,
     connect,
     createRoom,
+    queue,
+    rawSocket: async () => {
+      const s = await rawSocket();
+      sockets.push(s);
+      return s;
+    },
     startGame,
     close: async () => {
       for (const c of clients) c.close();
+      for (const s of sockets) s.disconnect();
       await app.close();
     },
   };

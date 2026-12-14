@@ -32,11 +32,13 @@ pnpm install
 
 ```bash
 pnpm dev          # server on :3000 (tsx watch) + Vite on :5173 (proxies /socket.io)
+pnpm dev:alt      # same on :3001 + :5174, for a second checkout running beside the first
 ```
 
 Open http://localhost:5173, click **Create game**, and open the link in a second browser or a
 private window. (Tabs in the same browser share the localStorage session token, so they are the
-same player.)
+same player.) Or open http://localhost:5173/play in two browsers to be paired by the quick-match
+queue.
 
 Note: in dev the server restarts when its code changes, and rooms live in memory, so open games
 are lost on restart.
@@ -111,6 +113,8 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 | `game:resign`     | `{}`                                     | `{ ok }`                          | `NOT_PLAYING`, `GAME_OVER`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                 |
 | `rematch:request` | `{}`                                     | `{ ok }` (starts when both asked) | `NOT_ENDED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                |
 | `time:ping`       | `{ t0 }`                                 | `{ ok, t0, serverNow }`           | `INVALID_PAYLOAD`                                                                                         |
+| `queue:join`      | `{ token }`                              | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
+| `queue:leave`     | `{}`                                     | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
 
 `role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
 spectates.
@@ -147,3 +151,15 @@ spectates.
 ```
 
 Live clock for the mover = `remainingMs − (serverTime − turnStartedAt)`.
+
+Quick match:
+
+- `queue:status` → `{ queued: boolean, waiting: number }`, sent to every queued socket whenever
+  the number of distinct players searching changes (and `queued: false` to a socket that leaves).
+- `queue:matched` → `{ roomId }`, sent to every queued socket of both paired players. The room
+  already has their tokens in p1/p2 (longest-waiting player is p1), so they open `/game/:roomId`
+  and `room:join` as usual; the countdown starts once both are connected.
+
+The queue is FIFO and keyed by session token: several tabs with one token count as one player and
+are never paired with each other. A socket leaves the queue on `queue:leave`, on `room:join`, and
+on disconnect (the player stays queued while another of their sockets is).

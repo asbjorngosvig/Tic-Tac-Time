@@ -1,13 +1,14 @@
-export type Page = 'landing' | 'rules' | 'profile' | 'leaderboards' | 'game' | 'missing';
+export type Page = 'landing' | 'rules' | 'profile' | 'leaderboards' | 'game' | 'queue' | 'missing';
 
 const STATIC_PAGES: Record<string, Page> = {
   '/': 'landing',
   '/rules': 'rules',
+  '/play': 'queue',
   '/profile': 'profile',
   '/leaderboards': 'leaderboards',
 };
 
-/** Minimal history router: `/`, `/rules`, `/profile`, `/leaderboards` and `/game/:roomId`. */
+/** Minimal history router: `/`, `/rules`, `/play`, `/profile`, `/leaderboards` and `/game/:roomId`. */
 class Router {
   path = $state(location.pathname);
 

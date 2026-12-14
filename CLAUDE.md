@@ -44,20 +44,24 @@ apps/server/src/
   room.ts       Room: seats/tokens, phases (waiting→countdown→playing→ended), turn timer,
                 30 s forfeit timer, rematch (swaps X/O), snapshot(), isExpired()
   roomManager.ts  create/get rooms, sweep expired rooms every 30 s. Doesn't depend on
-                Socket.IO (so a quick-match queue can call create() later)
+                Socket.IO
+  matchmaker.ts Matchmaker: quick-match FIFO keyed by session token (member ids = socket ids);
+                pairs two distinct tokens → rooms.create() → claims p1/p2 → onMatched. No Socket.IO
   socket.ts     event handlers; `handler()` wrapper validates with zod and always replies via
                 the ack; ignores events with no ack callback
-  test/         helpers.ts (harness: real server + real socket.io-client + ManualClock),
-                game.int.test.ts
+  test/         helpers.ts (harness: real server + real socket.io-client + ManualClock;
+                h.queue() for queue clients), game.int.test.ts, queue.int.test.ts
 apps/client/src/
   main.ts, App.svelte (header, mute toggle, page switch), app.css (all colour/font tokens,
                 light "manila" + dark "clock case"; fonts are <link>ed in index.html)
   routes/       Landing (Create game + contents), Rules (/rules, figures built from shared
                 incrementForMove), Reserved (/profile, /leaderboards, unknown paths: no fake data),
-                Game (clock case, board, scoresheet, resign, invite)
+                Game (clock case, board, scoresheet, resign, invite), Queue (/play: searching
+                screen, elapsed time, players searching, Cancel)
   components/   Board, Clock (one chess-clock face; redraws every animation frame, tenths under
                 10 s), Piece (X/O SVG used everywhere), CreateGame, Countdown, ResultOverlay
-  lib/          socket.ts (one shared socket), room.svelte.ts (state store; rejoins on reconnect;
+  lib/          socket.ts (one shared socket), queue.svelte.ts (quick-match store: join/leave,
+                re-joins after reconnect, router.go('/game/:id') on queue:matched), room.svelte.ts (state store; rejoins on reconnect;
                 triggers sounds), timeSync.ts (5 pings, keep the lowest-round-trip sample, estimate
                 server-clock offset), session.ts (token in localStorage, read once per page load),
                 sound.ts (Web Audio synthesized move/removal/end sounds; optional
@@ -84,13 +88,21 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
 - **Cleanup:** a room is deleted 60 s after both players have left (when not mid-game), or after
   10 min of inactivity. Rooms are in memory only, so run a single process.
 - Every client→server event uses a Socket.IO ack: `{ ok: true, ... } | { ok: false, error }`.
+- **Quick match:** `queue:join {token}` / `queue:leave {}`; the server sends
+  `queue:status {queued, waiting}` to queued sockets and `queue:matched {roomId}` to both
+  players' sockets. The room's seats are pre-claimed for the two tokens; clients then use the normal `room:join`.
+  Leaving: `queue:leave`, `room:join`, or disconnect (if no other socket with that token is
+  queued). A matched player who never opens the room leaves the other waiting in `waiting`
+  phase (no auto re-queue); the room expires through the normal cleanup.
 
 ## Commands
 
 ```bash
 pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
-pnpm test           # Vitest projects: shared + server (49 tests)
+pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
+                    # worktree running beside the main checkout's `pnpm dev`
+pnpm test           # Vitest projects: shared + server (62 tests)
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
 pnpm format         # Prettier (+ svelte plugin); format:check in CI
@@ -119,7 +131,9 @@ Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
 
 - pnpm was installed with `npm i -g pnpm@10` because corepack fails on this machine (EPERM plus
   outdated signing keys).
-- TypeScript is pinned to `~6.0` because typescript-eslint doesn't support TS 7 yet.
+- TypeScript is pinned to `~6.0` because typescript-eslint doesn't support TS 7 yet. Client and
+  server declare it too: otherwise pnpm auto-installs TS 7 as the peer of svelte-check/tsup and
+  `svelte-check` refuses to run.
 - `esbuild` is allowed to run its install script via `onlyBuiltDependencies` in
   `pnpm-workspace.yaml`.
 - The dev server port is pinned with `--port 3000` (which overrides `PORT`) because preview
@@ -141,5 +155,7 @@ are clean, and it's been played in a browser on both the dev and production buil
 by link, countdown, moves, removal, increments, timeout, resign, rematch with colour swap,
 reconnect after a refresh, spectators).
 
-Out of scope for now: accounts, ratings, public matchmaking, chat. A quick-match queue would
-pair two sockets → `rooms.create()` → send both players the room id.
+Quick match (`/play`) is built and verified in a browser (two players queue → same game →
+starts; Cancel). The front page has no entry button yet.
+
+Out of scope for now: accounts, ratings, chat.
