@@ -17,17 +17,10 @@
  *   <PixelArrow dir="right|down"/>  and  lib/pixelFont.ts (bitmap text as one SVG path)
  */
 :root {
-  /* Palette primitives. Bands run from calm (t10) to alarm (t0), like a clock running out. */
+  /* Palette primitives. */
   --a-sky: #cde7e4;
-  --a-t10: #d8ebd0;
-  --a-t8: #ebe6b4;
-  --a-t6: #f3d38c;
-  --a-t4: #f2b276;
-  --a-t2: #ec8f69;
-  --a-t0: #b8322b;
   --a-ink: #1d1830;
   --a-soft: #463d5e;
-  --a-alarm-text: #fff3df;
   --a-case: #4b3a6b;
   --a-case-hi: #6c5a91;
   --a-case-lo: #362950;
@@ -94,12 +87,6 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --a-sky: #100f2a;
-    --a-t10: #151838;
-    --a-t8: #1c1b42;
-    --a-t6: #281c46;
-    --a-t4: #381c45;
-    --a-t2: #4b1b3e;
-    --a-t0: #6e1a2e;
     --a-ink: #f4ead6;
     --a-soft: #bcb0d2;
     --a-case: #5b4785;
