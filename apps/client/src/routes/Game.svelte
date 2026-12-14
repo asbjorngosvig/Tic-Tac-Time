@@ -14,6 +14,7 @@
   import Piece from '../components/Piece.svelte';
   import PixelArrow from '../components/PixelArrow.svelte';
   import ResultOverlay from '../components/ResultOverlay.svelte';
+  import { queue } from '../lib/queue.svelte';
   import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
 
@@ -86,7 +87,21 @@
   });
 </script>
 
-{#if room.error}
+{#if room.errorCode === 'ROOM_NOT_FOUND' && queue.lastMatched === roomId}
+  <div class="message">
+    <p class="kicker">Quick match</p>
+    <h1 class="page-title">Match expired</h1>
+    <p>
+      You and your opponent didn't both make it in within 15 seconds, so the game was called off.
+    </p>
+    <div class="actions">
+      <button class="btn primary" onclick={() => router.go('/play')}>
+        <PixelArrow /><span>Search again</span>
+      </button>
+      <button class="btn" onclick={() => router.go('/')}>Back to start</button>
+    </div>
+  </div>
+{:else if room.error}
   <div class="message">
     <p class="kicker">Room {roomId}</p>
     <h1 class="page-title">Game not found</h1>
@@ -417,6 +432,13 @@
 
   .message p:not(.kicker) {
     margin: 0 0 1.75rem;
+  }
+
+  .message .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.25rem;
   }
 
   .notice {

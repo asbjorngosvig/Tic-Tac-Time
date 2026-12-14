@@ -5,6 +5,9 @@ import { getSessionToken } from './session';
 import { socket } from './socket';
 import { timeControlPref } from './timeControl.svelte';
 
+// Survives a refresh, so a late player still learns the room was a quick match.
+const LAST_MATCH_KEY = 'ttt.lastMatchedRoom';
+
 /** Client side of the quick-match queue. The server pairs players; this only follows along. */
 class QueueStore {
   /** We want to be in the queue (survives reconnects until matched or cancelled). */
@@ -16,6 +19,8 @@ class QueueStore {
   error = $state<string | null>(null);
   /** Shown on the search screen after a matched opponent failed to turn up. */
   notice = $state<string | null>(null);
+  /** The last room the queue put us in. A missing room with this id was a match that expired. */
+  lastMatched = $state<string | null>(sessionStorage.getItem(LAST_MATCH_KEY));
 
   constructor() {
     socket.on('connect', () => {
@@ -29,13 +34,15 @@ class QueueStore {
     socket.on('queue:noshow', ({ roomId }) => {
       if (router.gameId !== roomId) return;
       const wasPlayer = room.role === 'p1' || room.role === 'p2';
-      if (wasPlayer) this.notice = "Your opponent didn't show up. Searching again.";
+      if (wasPlayer) this.notice = "Opponent didn't show — searching again.";
       // The /play page joins the queue when it opens.
       router.go(wasPlayer ? '/play' : '/');
     });
     socket.on('queue:matched', ({ roomId }) => {
       if (!this.searching) return;
       this.reset();
+      this.lastMatched = roomId;
+      sessionStorage.setItem(LAST_MATCH_KEY, roomId);
       router.go(`/game/${roomId}`);
     });
   }
