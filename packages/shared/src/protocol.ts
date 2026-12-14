@@ -71,7 +71,9 @@ export type ErrorCode =
   | 'NOT_IN_ROOM'
   | 'NOT_A_PLAYER'
   | 'NOT_PLAYING'
-  | 'NOT_ENDED';
+  | 'NOT_ENDED'
+  /** `queue:join` while holding a seat in a countdown or running game. */
+  | 'IN_GAME';
 
 export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: ErrorCode };
 
@@ -101,6 +103,8 @@ export interface ServerToClientEvents {
   /** Sent to every queued socket of both players once a pair is found. */
   'queue:matched': (payload: { roomId: string }) => void;
   'queue:status': (status: QueueStatus) => void;
+  /** A matched room was called off because a player didn't connect in time. */
+  'queue:noshow': (payload: { roomId: string }) => void;
 }
 
 export const END_REASON_TEXT: Record<EndReason, string> = {

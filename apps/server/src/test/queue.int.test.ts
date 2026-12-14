@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MATCH_JOIN_DEADLINE_MS } from '../matchmaker.js';
 import { createHarness, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -92,6 +93,43 @@ describe('quick match', () => {
 
     const other = await h.queue();
     expect(await tab2.matched).toBe(await other.matched);
+  });
+
+  it('calls off the room if a matched player never connects, telling whoever came', async () => {
+    const a = await h.queue();
+    const b = await h.queue();
+    const roomId = await a.matched;
+    await b.matched;
+    b.close(); // B never opens the game
+    const pa = await h.connect(roomId, a.token);
+    const noShow = new Promise<string>((r) =>
+      pa.socket.once('queue:noshow', ({ roomId: id }) => r(id)),
+    );
+    h.clock.advance(MATCH_JOIN_DEADLINE_MS);
+    expect(await noShow).toBe(roomId);
+    expect(h.app.rooms.get(roomId)).toBeUndefined();
+
+    // A latecomer finds nothing; A can queue again and gets a fresh match.
+    await expect(h.connect(roomId, b.token)).rejects.toThrow('ROOM_NOT_FOUND');
+    expect(await pa.socket.emitWithAck('queue:join', { token: a.token })).toEqual({ ok: true });
+    const c = await h.queue();
+    expect(await c.matched).not.toBe(roomId);
+  });
+
+  it('refuses to queue a player seated in a live game (any socket with that token)', async () => {
+    const { x } = await h.startGame();
+    expect(await x.emit('queue:join', { token: x.token })).toEqual({ ok: false, error: 'IN_GAME' });
+    const otherTab = await h.rawSocket();
+    expect(await otherTab.emitWithAck('queue:join', { token: x.token })).toEqual({
+      ok: false,
+      error: 'IN_GAME',
+    });
+    expect(h.app.matchmaker.waiting).toBe(0);
+
+    // Once the game is over, queueing is fine again.
+    await x.emit('game:resign', {});
+    await x.waitFor((s) => s.phase === 'ended');
+    expect(await x.emit('queue:join', { token: x.token })).toEqual({ ok: true });
   });
 
   it('rejects malformed payloads', async () => {

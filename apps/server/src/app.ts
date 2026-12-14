@@ -28,7 +28,7 @@ export interface App {
 export function createApp(opts: AppOptions = {}): App {
   const clock = opts.clock ?? createSystemClock();
   const rooms = new RoomManager(clock, { ...DEFAULT_ROOM_OPTIONS, ...opts.roomOptions });
-  const matchmaker = new Matchmaker(rooms);
+  const matchmaker = new Matchmaker(rooms, clock);
 
   const serveStatic =
     opts.staticDir && existsSync(opts.staticDir)
@@ -66,6 +66,7 @@ export function createApp(opts: AppOptions = {}): App {
         });
       }),
     close: async () => {
+      matchmaker.close();
       rooms.close();
       await new Promise<void>((resolve) => void io.close(() => resolve()));
     },

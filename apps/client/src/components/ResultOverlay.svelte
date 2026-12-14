@@ -47,6 +47,7 @@
       {/if}
       <button class="btn" onclick={onHome}>New game</button>
     </div>
+    <!-- Shown to spectators too on purpose: watching a game is a natural moment to want one. -->
     <a class="find" href="/play" onclick={router.link}>Find a new opponent</a>
     {#if isPlayer && theyAsked && !iAsked}
       <p class="hint">Your opponent wants a rematch. Colours swap.</p>

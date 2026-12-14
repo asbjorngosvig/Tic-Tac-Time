@@ -46,7 +46,8 @@ apps/server/src/
   roomManager.ts  create/get rooms, sweep expired rooms every 30 s. Doesn't depend on
                 Socket.IO
   matchmaker.ts Matchmaker: quick-match FIFO keyed by session token (member ids = socket ids);
-                pairs two distinct tokens → rooms.create() → claims p1/p2 → onMatched. No Socket.IO
+                pairs two distinct tokens → rooms.create() → claims p1/p2 → onMatched; 15 s join
+                deadline → onNoShow + room removed. No Socket.IO
   socket.ts     event handlers; `handler()` wrapper validates with zod and always replies via
                 the ack; ignores events with no ack callback
   test/         helpers.ts (harness: real server + real socket.io-client + ManualClock;
@@ -92,8 +93,10 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
   `queue:status {queued, waiting}` to queued sockets and `queue:matched {roomId}` to both
   players' sockets. The room's seats are pre-claimed for the two tokens; clients then use the normal `room:join`.
   Leaving: `queue:leave`, `room:join`, or disconnect (if no other socket with that token is
-  queued). A matched player who never opens the room leaves the other waiting in `waiting`
-  phase (no auto re-queue); the room expires through the normal cleanup.
+  queued). `queue:join` is refused with `IN_GAME` while the token holds a seat in a
+  countdown/running game. A matched room that hasn't started within 15 s
+  (`MATCH_JOIN_DEADLINE_MS`) is deleted and `queue:noshow {roomId}` is sent to whoever is in it;
+  the client sends players back to `/play`, which re-queues them.
 
 ## Commands
 
@@ -102,7 +105,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (62 tests)
+pnpm test           # Vitest projects: shared + server (66 tests)
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
 pnpm format         # Prettier (+ svelte plugin); format:check in CI

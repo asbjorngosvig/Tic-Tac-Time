@@ -30,7 +30,7 @@
   }
 </script>
 
-<section class="queue" aria-live="polite">
+<section class="queue">
   <p class="caps">Quick match</p>
   <h1>Finding an opponent</h1>
 
@@ -51,17 +51,23 @@
     </div>
   </dl>
 
-  {#if queue.error}
-    <p class="note error">{queue.error}</p>
-  {:else if !room.connected}
-    <p class="note">Reconnecting… you'll stay in the queue.</p>
-  {:else}
-    <p class="note">
-      You'll be paired with the next player who searches. The game opens by itself.
-    </p>
-  {/if}
+  <!-- Only the status text is live; the ticking counters above would be announced every second. -->
+  <div aria-live="polite">
+    {#if queue.error}
+      <p class="note error">{queue.error}</p>
+    {:else if !room.connected}
+      <p class="note">Reconnecting… you'll stay in the queue.</p>
+    {:else}
+      {#if queue.notice}
+        <p class="note notice">{queue.notice}</p>
+      {/if}
+      <p class="note">
+        You'll be paired with the next player who searches. The game opens by itself.
+      </p>
+    {/if}
+  </div>
 
-  <button class="btn" onclick={cancel}>Cancel</button>
+  <button class="btn" onclick={cancel}>{queue.error ? 'Back' : 'Cancel'}</button>
 </section>
 
 <style>
@@ -137,6 +143,10 @@
   .note {
     margin: 0 0 1.5rem;
     color: var(--muted);
+  }
+
+  .notice {
+    color: var(--text);
   }
 
   .error {

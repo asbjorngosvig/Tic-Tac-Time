@@ -1,24 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from './clock.js';
-import { Matchmaker, type Match } from './matchmaker.js';
+import { MATCH_JOIN_DEADLINE_MS, Matchmaker, type Match } from './matchmaker.js';
 import { DEFAULT_ROOM_OPTIONS } from './room.js';
 import { RoomManager } from './roomManager.js';
 
+let clock: ManualClock;
 let rooms: RoomManager;
 let mm: Matchmaker;
 let matches: Match[];
 let changes: number;
+let noShows: string[];
 
 beforeEach(() => {
-  rooms = new RoomManager(new ManualClock(), DEFAULT_ROOM_OPTIONS);
-  mm = new Matchmaker(rooms);
+  clock = new ManualClock();
+  rooms = new RoomManager(clock, DEFAULT_ROOM_OPTIONS);
+  mm = new Matchmaker(rooms, clock);
   matches = [];
   changes = 0;
+  noShows = [];
   mm.onMatched = (m) => matches.push(m);
   mm.onChange = () => changes++;
+  mm.onNoShow = (id) => noShows.push(id);
 });
 
-afterEach(() => rooms.close());
+afterEach(() => {
+  mm.close();
+  rooms.close();
+});
 
 describe('Matchmaker', () => {
   it('waits alone, then pairs two tokens into a fresh room with both seats claimed', () => {
@@ -84,6 +92,29 @@ describe('Matchmaker', () => {
     mm.join('s1', 'B');
     expect(mm.waiting).toBe(1);
     expect(matches).toHaveLength(0);
+  });
+
+  it('calls off a matched room nobody started by the join deadline', () => {
+    mm.join('s1', 'A');
+    mm.join('s2', 'B');
+    const roomId = matches[0]!.roomId;
+    rooms.get(roomId)!.connect('p1'); // only A shows up
+    clock.advance(MATCH_JOIN_DEADLINE_MS - 1);
+    expect(noShows).toEqual([]);
+    clock.advance(1);
+    expect(noShows).toEqual([roomId]);
+    expect(rooms.get(roomId)).toBeUndefined();
+  });
+
+  it('leaves a matched room alone once both players connected', () => {
+    mm.join('s1', 'A');
+    mm.join('s2', 'B');
+    const room = rooms.get(matches[0]!.roomId)!;
+    room.connect('p1');
+    room.connect('p2');
+    clock.advance(MATCH_JOIN_DEADLINE_MS);
+    expect(noShows).toEqual([]);
+    expect(rooms.get(room.id)).toBe(room);
   });
 
   it('reports changes on join and leave', () => {

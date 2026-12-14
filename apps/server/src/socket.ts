@@ -70,6 +70,16 @@ export function attachSocketHandlers(
       }
     }
   };
+  matchmaker.onNoShow = (roomId) => {
+    io.to(roomId).emit('queue:noshow', { roomId });
+    for (const id of io.sockets.adapter.rooms.get(roomId) ?? []) {
+      const s = io.sockets.sockets.get(id);
+      if (!s) continue;
+      void s.leave(roomId);
+      s.data.roomId = null;
+      s.data.role = null;
+    }
+  };
   matchmaker.onChange = () => {
     io.to(QUEUE_CHANNEL).emit('queue:status', { queued: true, waiting: matchmaker.waiting });
   };
@@ -152,6 +162,8 @@ export function attachSocketHandlers(
     socket.on(
       'queue:join',
       handler(queueJoinSchema, ({ token }) => {
+        // One live game per player: finish or resign it first.
+        if (rooms.liveRoomOf(token)) return { ok: false as const, error: 'IN_GAME' as const };
         void socket.join(QUEUE_CHANNEL);
         matchmaker.join(socket.id, token);
         return { ok: true as const };

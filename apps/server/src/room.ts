@@ -125,6 +125,20 @@ export class Room {
     this.changed();
   }
 
+  /** A countdown or game is in progress. */
+  get live(): boolean {
+    return this.phase === 'countdown' || this.phase === 'playing';
+  }
+
+  /** Neither a countdown nor a game has started yet (players still gathering). */
+  get unstarted(): boolean {
+    return this.phase === 'waiting' && this.gameNumber === 0;
+  }
+
+  holdsSeat(token: string): boolean {
+    return SEATS.some((s) => this.seats[s]?.token === token);
+  }
+
   private isConnected(seat: Seat): boolean {
     return (this.seats[seat]?.connections ?? 0) > 0;
   }

@@ -113,7 +113,7 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 | `game:resign`     | `{}`                                     | `{ ok }`                          | `NOT_PLAYING`, `GAME_OVER`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                 |
 | `rematch:request` | `{}`                                     | `{ ok }` (starts when both asked) | `NOT_ENDED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                |
 | `time:ping`       | `{ t0 }`                                 | `{ ok, t0, serverNow }`           | `INVALID_PAYLOAD`                                                                                         |
-| `queue:join`      | `{ token }`                              | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
+| `queue:join`      | `{ token }`                              | `{ ok }`                          | `IN_GAME` (seated in a countdown/running game), `INVALID_PAYLOAD`                                         |
 | `queue:leave`     | `{}`                                     | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
 
 `role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
@@ -163,3 +163,8 @@ Quick match:
 The queue is FIFO and keyed by session token: several tabs with one token count as one player and
 are never paired with each other. A socket leaves the queue on `queue:leave`, on `room:join`, and
 on disconnect (the player stays queued while another of their sockets is).
+
+Both matched players must connect within 15 s (`MATCH_JOIN_DEADLINE_MS`). If the room hasn't
+started by then, the server sends `queue:noshow { roomId }` to everyone in it and deletes the
+room; the client takes a player who showed up back to `/play`, which queues them again with a
+"didn't show up" notice.

@@ -1,3 +1,4 @@
+import { room } from './room.svelte';
 import { router } from './router.svelte';
 import { getSessionToken } from './session';
 import { socket } from './socket';
@@ -11,13 +12,24 @@ class QueueStore {
   /** Local time the search started, for the elapsed counter. */
   startedAt = $state<number | null>(null);
   error = $state<string | null>(null);
+  /** Shown on the search screen after a matched opponent failed to turn up. */
+  notice = $state<string | null>(null);
 
   constructor() {
     socket.on('connect', () => {
       if (this.searching) void this.send();
     });
     socket.on('queue:status', (s) => {
-      if (this.searching && s.queued) this.waiting = s.waiting;
+      if (!this.searching) return;
+      if (s.queued) this.waiting = s.waiting;
+      else void this.send(); // the server dropped us while we still want a match
+    });
+    socket.on('queue:noshow', ({ roomId }) => {
+      if (router.gameId !== roomId) return;
+      const wasPlayer = room.role === 'p1' || room.role === 'p2';
+      if (wasPlayer) this.notice = "Your opponent didn't show up. Searching again.";
+      // The /play page joins the queue when it opens.
+      router.go(wasPlayer ? '/play' : '/');
     });
     socket.on('queue:matched', ({ roomId }) => {
       if (!this.searching) return;
@@ -30,7 +42,7 @@ class QueueStore {
     if (this.searching) return;
     this.searching = true;
     this.waiting = null;
-    this.error = null;
+    this.error = null; // `notice` survives: it explains why we're searching again
     this.startedAt = Date.now();
     if (socket.connected) void this.send();
   }
@@ -45,13 +57,17 @@ class QueueStore {
     this.searching = false;
     this.waiting = null;
     this.startedAt = null;
+    this.notice = null;
   }
 
   private async send(): Promise<void> {
     const res = await socket.emitWithAck('queue:join', { token: getSessionToken() });
     if (!res.ok && this.searching) {
       this.reset();
-      this.error = 'Could not join the queue.';
+      this.error =
+        res.error === 'IN_GAME'
+          ? "You're still seated in a game that's in progress. Finish or resign it first."
+          : 'Could not join the queue.';
     }
   }
 }
