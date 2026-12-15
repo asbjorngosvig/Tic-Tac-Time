@@ -20,6 +20,8 @@ class RoomStore {
   snapshot = $state<Snapshot | null>(null);
   role = $state<Role | null>(null);
   error = $state<string | null>(null);
+  /** Why the last join failed, for pages that word it differently. */
+  errorCode = $state<ErrorCode | null>(null);
   connected = $state(socket.connected);
   /** Bumped on each move so the board can animate the placed / removed pieces. */
   moveKey = $state(0);
@@ -49,6 +51,7 @@ class RoomStore {
     this.snapshot = null;
     this.role = null;
     this.error = null;
+    this.errorCode = null;
     if (socket.connected) void this.sendJoin(roomId);
   }
 
@@ -63,6 +66,7 @@ class RoomStore {
     if (this.roomId !== roomId) return;
     if (!res.ok) {
       this.error = ERROR_TEXT[res.error] ?? 'Could not join the game.';
+      this.errorCode = res.error;
       return;
     }
     this.role = res.role;

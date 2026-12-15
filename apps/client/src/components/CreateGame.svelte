@@ -1,11 +1,13 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { createRoom } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
   import { timeControlPref } from '../lib/timeControl.svelte';
   import PixelArrow from './PixelArrow.svelte';
   import TimeControlPicker from './TimeControlPicker.svelte';
 
-  let { size = 'big' }: { size?: 'big' | 'normal' } = $props();
+  /** `children` renders beside the start button (e.g. the front page's Find-opponent link). */
+  let { size = 'big', children }: { size?: 'big' | 'normal'; children?: Snippet } = $props();
 
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -25,13 +27,23 @@
 </script>
 
 <TimeControlPicker bind:value={timeControlPref.value} />
-<button class="btn primary" class:big={size === 'big'} onclick={create} disabled={busy}>
-  <PixelArrow />
-  <span>{busy ? 'Loading…' : 'Start a game'}</span>
-</button>
+<div class="actions">
+  <button class="btn primary" class:big={size === 'big'} onclick={create} disabled={busy}>
+    <PixelArrow />
+    <span>{busy ? 'Loading…' : 'Start a game'}</span>
+  </button>
+  {@render children?.()}
+</div>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <style>
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 1.25rem 1.5rem;
+  }
+
   .btn:disabled {
     cursor: progress;
   }

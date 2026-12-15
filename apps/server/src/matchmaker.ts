@@ -4,6 +4,8 @@ import type { RoomManager } from './roomManager.js';
 
 /** How long both matched players have to connect to their room before it is called off. */
 export const MATCH_JOIN_DEADLINE_MS = 15_000;
+/** After the deadline, how often to look again at a room that is still counting down. */
+export const MATCH_RECHECK_MS = 1_000;
 
 export interface Match {
   roomId: string;
@@ -26,7 +28,12 @@ export interface MatchedPlayer {
  * it (with all its members) to the back of that queue.
  *
  * A matched room must start (both players connected) within `joinDeadlineMs`. Otherwise
- * `onNoShow` fires and the room is removed, so whoever did show up isn't stuck waiting.
+ * `onNoShow` fires and the room is removed, so whoever did show up isn't stuck waiting. A room
+ * still counting down at the deadline is watched until its first game is actually playing: if a
+ * player drops out during the countdown it falls back to waiting and is called off then.
+ *
+ * A player who meanwhile sat down in a live game elsewhere (same token, another tab) is never
+ * paired: they are dropped from the queue at pairing time and `onDropped` fires.
  */
 export class Matchmaker {
   /** control → token → member ids. A Map keeps insertion order, which is the FIFO. */
@@ -42,6 +49,8 @@ export class Matchmaker {
   onChange: (tc: TimeControlId) => void = () => {};
   /** Called when a matched room missed its join deadline, just before it is removed. */
   onNoShow: (roomId: string) => void = () => {};
+  /** Called for a player removed from `tc`'s queue at pairing time because they are in a live game. */
+  onDropped: (player: MatchedPlayer, tc: TimeControlId) => void = () => {};
 
   private deadlines = new Set<TimerHandle>();
 
@@ -139,7 +148,19 @@ export class Matchmaker {
     return { token, members: [...set] };
   }
 
+  /** Drops queued players of `tc` who hold a seat in a live game. */
+  private dropSeated(tc: TimeControlId): void {
+    for (const [token, set] of [...this.queue(tc)]) {
+      if (!this.rooms.liveRoomOf(token)) continue;
+      this.queue(tc).delete(token);
+      for (const m of set) this.memberEntry.delete(m);
+      this.onDropped({ token, members: [...set] }, tc);
+    }
+  }
+
   private pair(tc: TimeControlId): void {
+    // `join` reports the new count through onChange after pairing.
+    if (this.queue(tc).size >= 2) this.dropSeated(tc);
     while (this.queue(tc).size >= 2) {
       const a = this.take(tc);
       const b = this.take(tc);
@@ -148,18 +169,23 @@ export class Matchmaker {
       room.claim(a.token);
       room.claim(b.token);
       this.onMatched({ roomId: room.id, players: [a, b] });
-      this.scheduleDeadline(room.id);
+      this.scheduleDeadline(room.id, this.joinDeadlineMs);
     }
   }
 
-  private scheduleDeadline(roomId: string): void {
+  private scheduleDeadline(roomId: string, ms: number): void {
     const timer = this.clock.setTimeout(() => {
       this.deadlines.delete(timer);
       const room = this.rooms.get(roomId);
-      if (!room?.unstarted) return;
-      this.onNoShow(roomId);
-      this.rooms.remove(roomId);
-    }, this.joinDeadlineMs);
+      if (!room) return;
+      if (room.unstarted) {
+        this.onNoShow(roomId);
+        this.rooms.remove(roomId);
+      } else if (room.snapshot().phase === 'countdown') {
+        // Both came, but the game isn't on yet: someone may still drop out before it starts.
+        this.scheduleDeadline(roomId, MATCH_RECHECK_MS);
+      }
+    }, ms);
     this.deadlines.add(timer);
   }
 

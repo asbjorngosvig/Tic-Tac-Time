@@ -6,57 +6,77 @@
     timeControlLabel,
     type TimeControlId,
   } from '@ttt/shared';
+  import PixelArrow from './PixelArrow.svelte';
 
   let { value = $bindable() }: { value: TimeControlId } = $props();
 
   const name = `tc-${Math.random().toString(36).slice(2, 8)}`;
 </script>
 
+<!--
+  Pixel option boxes drawn in currentColor only, so the picker reads on any band (sky, alarm red).
+  The pick is marked by a thick border, a hard shadow and an arrow, not by colour alone.
+-->
 <fieldset class="picker">
   <legend class="caps">Time control</legend>
-  {#each TIME_CONTROL_IDS as id (id)}
-    {@const tc = TIME_CONTROLS[id]}
-    <label class="option" title="{tc.initialMs / 1000} s each, {describeIncrements(tc)}">
-      <input type="radio" {name} value={id} bind:group={value} />
-      <span class="name">{tc.name}</span>
-      <span class="label tabular">{timeControlLabel(tc)}</span>
-    </label>
-  {/each}
+  <div class="options">
+    {#each TIME_CONTROL_IDS as id (id)}
+      {@const tc = TIME_CONTROLS[id]}
+      <label class="option" title="{tc.initialMs / 1000} s each, {describeIncrements(tc)}">
+        <input type="radio" {name} value={id} bind:group={value} />
+        <span class="name"><PixelArrow class="pick" />{tc.name}</span>
+        <span class="label tabular">{timeControlLabel(tc)}</span>
+      </label>
+    {/each}
+  </div>
 </fieldset>
 
 <style>
   .picker {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin: 0 0 1rem;
+    margin: 0 0 1.5rem;
     padding: 0;
     border: 0;
+    min-width: 0;
   }
 
   legend {
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.6rem;
     padding: 0;
+    color: inherit;
+  }
+
+  .options {
+    display: flex;
+    flex-wrap: wrap;
+    /* Centred pages (the front page hero) set this to center. */
+    justify-content: var(--picker-justify, flex-start);
+    gap: 0.75rem;
   }
 
   .option {
+    position: relative;
     display: inline-flex;
     flex-direction: column;
-    gap: 0.1rem;
-    padding: 0.45rem 0.8rem;
-    border: 1px solid var(--rule);
+    gap: 0.3rem;
+    padding: 0.55rem 0.8rem 0.45rem 0.6rem;
+    border: 2px solid currentColor;
     cursor: pointer;
-    position: relative;
+    text-align: left;
+  }
+
+  .option:hover {
+    box-shadow: 2px 2px 0 currentColor;
   }
 
   .option:has(input:checked) {
-    border-color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--text);
+    box-shadow:
+      inset 0 0 0 1px currentColor,
+      4px 4px 0 currentColor;
   }
 
   .option:has(input:focus-visible) {
-    outline: 2px solid var(--live);
-    outline-offset: 2px;
+    outline: 3px solid currentColor;
+    outline-offset: 4px;
   }
 
   input {
@@ -66,12 +86,29 @@
   }
 
   .name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-pixel);
+    font-size: 0.78rem;
     font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  .name :global(.pick) {
+    visibility: hidden;
+  }
+
+  .option:has(input:checked) .name :global(.pick) {
+    visibility: visible;
   }
 
   .label {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    color: var(--muted);
+    font-size: 1.15rem;
+    line-height: 1;
+    /* Lines up under the name, past the arrow (0.6em of the 0.78rem name) and its gap. */
+    padding-left: calc(0.6 * 0.78rem + 0.4rem);
   }
 </style>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MATCH_JOIN_DEADLINE_MS } from '../matchmaker.js';
+import { MATCH_JOIN_DEADLINE_MS, MATCH_RECHECK_MS } from '../matchmaker.js';
 import { createHarness, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -114,6 +114,75 @@ describe('quick match', () => {
     expect(await pa.socket.emitWithAck('queue:join', { token: a.token })).toEqual({ ok: true });
     const c = await h.queue();
     expect(await c.matched).not.toBe(roomId);
+  });
+
+  it('keeps watching a room still counting down at the deadline, and calls it off if it falls back', async () => {
+    const a = await h.queue();
+    const b = await h.queue();
+    const roomId = await a.matched;
+    await b.matched;
+    // Both turn up just before the deadline, so the room is counting down when it passes.
+    h.clock.advance(MATCH_JOIN_DEADLINE_MS - 100);
+    const pa = await h.connect(roomId, a.token);
+    const pb = await h.connect(roomId, b.token);
+    await pa.waitFor((s) => s.phase === 'countdown', 'countdown');
+    const noShow = new Promise<string>((r) =>
+      pa.socket.once('queue:noshow', ({ roomId: id }) => r(id)),
+    );
+    h.clock.advance(100);
+    expect(h.app.rooms.get(roomId)).toBeDefined();
+
+    // B drops out mid-countdown: back to waiting, and nothing would ever call it off before.
+    pb.close();
+    await pa.waitFor((s) => s.phase === 'waiting', 'waiting');
+    h.clock.advance(MATCH_RECHECK_MS);
+    expect(await noShow).toBe(roomId);
+    expect(h.app.rooms.get(roomId)).toBeUndefined();
+  });
+
+  it('leaves a room alone once its game is playing, even if it started after the deadline', async () => {
+    const a = await h.queue();
+    const b = await h.queue();
+    const roomId = await a.matched;
+    await b.matched;
+    h.clock.advance(MATCH_JOIN_DEADLINE_MS - 100);
+    const pa = await h.connect(roomId, a.token);
+    const pb = await h.connect(roomId, b.token);
+    await pa.waitFor((s) => s.phase === 'countdown', 'countdown');
+    let noShow = false;
+    pa.socket.once('queue:noshow', () => (noShow = true));
+    h.clock.advance(3000);
+    await pb.waitFor((s) => s.phase === 'playing', 'playing');
+    h.clock.advance(MATCH_RECHECK_MS * 5);
+    await pa.emit('time:ping', { t0: 0 }); // a round trip, so a stray noshow would have arrived
+    expect(noShow).toBe(false);
+    expect(h.app.rooms.get(roomId)?.snapshot().phase).toBe('playing');
+  });
+
+  it('drops a queued token at pairing time if it sat down in a live game from another tab', async () => {
+    const tab1 = await h.queue();
+    // The same player opens a game link in tab 2 and the game starts.
+    const roomId = await h.createRoom();
+    const tab2 = await h.connect(roomId, tab1.token);
+    await h.connect(roomId);
+    await tab2.waitFor((s) => s.phase === 'countdown', 'countdown');
+    h.clock.advance(3000);
+    await tab2.waitFor((s) => s.phase === 'playing', 'playing');
+
+    const c = await h.queue();
+    await tab1.waitForStatus((s) => !s.queued);
+    expect(await settlesWithin(Promise.race([tab1.matched, c.matched]))).toBe(false);
+    await c.waitForStatus((s) => s.queued && s.waiting === 1);
+    expect(h.app.matchmaker.waiting).toBe(1);
+    // Tab 1 trying again is refused outright.
+    expect(await tab1.socket.emitWithAck('queue:join', { token: tab1.token })).toEqual({
+      ok: false,
+      error: 'IN_GAME',
+    });
+
+    // The next free player still gets C.
+    const d = await h.queue();
+    expect(await d.matched).toBe(await c.matched);
   });
 
   it('refuses to queue a player seated in a live game (any socket with that token)', async () => {

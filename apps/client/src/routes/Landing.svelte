@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DEFAULT_TIME_CONTROL, TIME_CONTROLS, incrementForMove } from '@ttt/shared';
   import CreateGame from '../components/CreateGame.svelte';
+  import PixelArrow from '../components/PixelArrow.svelte';
   import { router } from '../lib/router.svelte';
   import { pixelPath, pixelWidth, PIXEL_ROWS } from '../lib/pixelFont';
 
@@ -180,8 +181,12 @@
       </svg>
 
       <div class="cta">
-        <CreateGame />
-        <p class="hint">You get a link. Whoever opens it first plays you.</p>
+        <CreateGame>
+          <a class="btn primary big" href="/play" onclick={router.link}>
+            <PixelArrow /><span>Find opponent</span>
+          </a>
+        </CreateGame>
+        <p class="hint">Start a game to get a link for a friend, or find whoever is searching.</p>
       </div>
 
       <nav class="chips" aria-label="More">
@@ -229,6 +234,7 @@
 
   .hero {
     --c: var(--a-sky);
+    --picker-justify: center;
     text-align: center;
     padding: 1.5rem 0 4rem;
   }

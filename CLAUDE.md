@@ -115,7 +115,12 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
   queued). `queue:join` is refused with `IN_GAME` while the token holds a seat in a
   countdown/running game. A matched room that hasn't started within 15 s
   (`MATCH_JOIN_DEADLINE_MS`) is deleted and `queue:noshow {roomId}` is sent to whoever is in it;
-  the client sends players back to `/play`, which re-queues them.
+  the client sends players back to `/play`, which re-queues them. A room still counting down at
+  the deadline is re-checked every `MATCH_RECHECK_MS` (1 s) until it is playing, so a drop-out
+  during that countdown is still called off. At pairing time the matchmaker drops queued tokens
+  that hold a seat in a live game (`onDropped` → `queue:status {queued:false}`; the client
+  re-joins and gets `IN_GAME`). The client remembers the last matched room id
+  (`sessionStorage['ttt.lastMatchedRoom']`) so a missing room with that id reads "Match expired".
 
 ## Commands
 
@@ -124,7 +129,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (95 tests)
+pnpm test           # Vitest projects: shared + server (98 tests)
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
 pnpm format         # Prettier (+ svelte plugin); format:check in CI
@@ -181,8 +186,9 @@ by link, countdown, moves, removal, increments, timeout, resign, rematch with co
 reconnect after a refresh, spectators).
 
 Quick match (`/play`) is built and verified in a browser (two players queue → same game →
-starts; Cancel). The front page has no entry button yet, and `/play` still needs restyling to
-the pixel-arcade design.
+starts; Cancel; no-show → back to searching; late arrival → "Match expired"). The front page has
+a **Find opponent** button next to Start a game (both share the picker's time control), and
+`/play` uses the pixel-arcade design (clock-case readout, scanner animation, status note).
 
 The whole client uses the pixel-arcade design (front page, header, game, rules, reserved pages).
 

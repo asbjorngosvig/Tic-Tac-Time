@@ -75,6 +75,12 @@ export function attachSocketHandlers(
       s.data.role = null;
     }
   };
+  // Seated in a live game from another tab: no match. The client re-joins and is told IN_GAME.
+  matchmaker.onDropped = ({ members }, tc) => {
+    for (const id of members) {
+      io.to(id).emit('queue:status', { queued: false, waiting: matchmaker.waitingIn(tc) });
+    }
+  };
   matchmaker.onChange = (tc) => {
     const status = { queued: true, waiting: matchmaker.waitingIn(tc) };
     for (const id of matchmaker.members(tc)) io.to(id).emit('queue:status', status);

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { router } from '../lib/router.svelte';
+  import PixelArrow from './PixelArrow.svelte';
   import { END_REASON_TEXT, type GameResult, type Mark, type Role, type Seat } from '@ttt/shared';
 
   interface Props {
@@ -57,7 +58,9 @@
       <button class="btn" onclick={onHome}>New game</button>
     </div>
     <!-- Shown to spectators too on purpose: watching a game is a natural moment to want one. -->
-    <a class="find" href="/play" onclick={router.link}>Find a new opponent</a>
+    <a class="find" href="/play" onclick={router.link}
+      ><PixelArrow /><span>Find a new opponent</span></a
+    >
     {#if isPlayer && theyAsked && !iAsked}
       <p class="hint">Your opponent wants a rematch. Colours swap.</p>
     {:else if isPlayer && !opponentConnected}
@@ -126,11 +129,13 @@
   }
 
   .find {
-    display: inline-block;
-    margin-top: 0.75rem;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    letter-spacing: 0.06em;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.9rem;
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
     text-underline-offset: 4px;
   }
