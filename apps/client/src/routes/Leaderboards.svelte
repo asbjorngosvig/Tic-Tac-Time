@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    ELO_START,
     TIME_CONTROLS,
     TIME_CONTROL_IDS,
     timeControlLabel,
@@ -101,9 +100,6 @@
   >
   <p class="kicker">Hall of fame</p>
   <h1 class="page-title">Leaderboards</h1>
-  <p class="lede">
-    Elo from rated quick matches, one table per time control. Everyone starts at {ELO_START}.
-  </p>
 
   <div class="tabs" role="tablist" aria-label="Time control">
     {#each TIME_CONTROL_IDS as id, i (id)}
@@ -178,11 +174,8 @@
     margin: 0.5rem 0 1rem;
   }
 
-  .lede {
-    margin: 0 0 2rem;
-  }
-
   .tabs {
+    margin-top: 1.5rem;
     display: flex;
     flex-wrap: wrap;
     gap: 0;
