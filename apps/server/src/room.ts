@@ -9,9 +9,12 @@ import {
   other,
   resign,
   type Ack,
+  type GameResult,
   type GameState,
   type Mark,
+  type PlayerProfileView,
   type PlayerView,
+  type RatingChangeView,
   type Role,
   type Seat,
   type Snapshot,
@@ -52,6 +55,27 @@ interface SeatState {
 
 const SEATS: readonly Seat[] = ['p1', 'p2'];
 
+/** A seated player's name and account, as looked up when they join (server-side only). */
+export interface SeatProfile {
+  /** null = an unregistered name (no rating, never rated). */
+  accountId: number | null;
+  nickname: string;
+  /** Elo in the room's time control (unused when unregistered). */
+  rating: number;
+}
+
+export interface EndedGame {
+  roomId: string;
+  timeControl: TimeControlId;
+  gameNumber: number;
+  rated: boolean;
+  startedAt: number;
+  endedAt: number;
+  result: GameResult;
+  /** Each mark's seat, token and (if any) account in the game that just ended. */
+  players: Record<Mark, { seat: Seat; token: string; profile: SeatProfile | null }>;
+}
+
 export class Room {
   private seats: Record<Seat, SeatState | null> = { p1: null, p2: null };
   private markOf: Record<Seat, Mark>;
@@ -65,17 +89,26 @@ export class Room {
   private emptySince: number | null;
   private countdownTimer: TimerHandle | null = null;
   private turnTimer: TimerHandle | null = null;
+  private profiles: Record<Seat, SeatProfile | null> = { p1: null, p2: null };
+  /** Whether the current (or last) game is rated; fixed when it starts. */
+  private rated = false;
+  private gameStartedAt = 0;
+  private ratingChange: Record<Mark, RatingChangeView> | null = null;
   /** Kept across rematches; the creator can change it only until the opponent joins. */
   private tc: TimeControl;
 
   /** Called whenever the public state changes; the transport broadcasts a snapshot. */
   onChange: () => void = () => {};
+  /** Called once each time a game ends (rated or not); the rating service records rated ones. */
+  onGameEnded: (game: EndedGame) => void = () => {};
 
   constructor(
     readonly id: string,
     private readonly clock: Clock,
     private readonly opts: RoomOptions = DEFAULT_ROOM_OPTIONS,
     private _timeControl: TimeControlId = DEFAULT_TIME_CONTROL,
+    /** Created by the quick-match queue: only these rooms can host rated games. */
+    readonly matched = false,
   ) {
     this.tc = this.resolve(_timeControl);
     this.markOf = opts.pickFirstX() ? { p1: 'X', p2: 'O' } : { p1: 'O', p2: 'X' };
@@ -173,6 +206,41 @@ export class Room {
     return SEATS.some((s) => this.seats[s]?.token === token);
   }
 
+  /** The seat `token` holds, if any. */
+  seatOf(token: string): Seat | null {
+    return SEATS.find((s) => this.seats[s]?.token === token) ?? null;
+  }
+
+  tokenOf(seat: Seat): string | null {
+    return this.seats[seat]?.token ?? null;
+  }
+
+  /** Sets (or clears) the account shown for a seat; null = anonymous. */
+  setProfile(seat: Seat, profile: SeatProfile | null): void {
+    const prev = this.profiles[seat];
+    if (JSON.stringify(prev) === JSON.stringify(profile)) return;
+    this.profiles[seat] = profile;
+    this.changed();
+  }
+
+  /** Rated = a quick-match room with two different accounts seated. */
+  private wouldBeRated(): boolean {
+    const { p1, p2 } = this.profiles;
+    return (
+      this.matched &&
+      p1?.accountId != null &&
+      p2?.accountId != null &&
+      p1.accountId !== p2.accountId
+    );
+  }
+
+  /** Shows the recorded rating change for game `gameNumber`, if it's still the latest game. */
+  setRatingChange(gameNumber: number, change: Record<Mark, RatingChangeView>): void {
+    if (gameNumber !== this.gameNumber || this.phase !== 'ended') return;
+    this.ratingChange = change;
+    this.changed();
+  }
+
   private isConnected(seat: Seat): boolean {
     return (this.seats[seat]?.connections ?? 0) > 0;
   }
@@ -197,6 +265,9 @@ export class Room {
     this.countdownEndsAt = null;
     this.game = createGame(this.clock.now(), this.tc);
     this.gameNumber += 1;
+    this.rated = this.wouldBeRated();
+    this.ratingChange = null;
+    this.gameStartedAt = this.clock.now();
     this.phase = 'playing';
     this.rematch = { p1: false, p2: false };
     this.touch();
@@ -229,6 +300,7 @@ export class Room {
   /** Installs a new game state, ending the game or rescheduling the flag timer as needed. */
   private setGame(next: GameState): void {
     const changed = next !== this.game;
+    const justEnded = next.status === 'ended' && this.phase === 'playing';
     this.game = next;
     if (next.status === 'ended') {
       this.phase = 'ended';
@@ -247,6 +319,24 @@ export class Room {
       this.scheduleTurnTimer();
     }
     if (changed) this.changed();
+    if (justEnded && next.result) this.onGameEnded(this.endedGame(next.result));
+  }
+
+  private endedGame(result: GameResult): EndedGame {
+    const side = (mark: Mark): EndedGame['players'][Mark] => {
+      const seat: Seat = this.markOf.p1 === mark ? 'p1' : 'p2';
+      return { seat, token: this.seats[seat]?.token ?? '', profile: this.profiles[seat] };
+    };
+    return {
+      roomId: this.id,
+      timeControl: this.timeControl,
+      gameNumber: this.gameNumber,
+      rated: this.rated,
+      startedAt: this.gameStartedAt,
+      endedAt: this.clock.now(),
+      result,
+      players: { X: side('X'), O: side('O') },
+    };
   }
 
   move(seat: Seat, cell: number): Ack {
@@ -315,6 +405,7 @@ export class Room {
     this.clock.clearTimeout(this.turnTimer);
     for (const seat of SEATS) this.clock.clearTimeout(this.seats[seat]?.forfeitTimer);
     this.onChange = () => {};
+    this.onGameEnded = () => {};
   }
 
   snapshot(): Snapshot {
@@ -322,6 +413,13 @@ export class Room {
     const view = (mark: Mark): PlayerView => {
       const seat = seatOf(mark);
       const p = this.game?.players[mark];
+      const prof = this.profiles[seat];
+      const registered = prof?.accountId != null;
+      const profile: PlayerProfileView | null = prof && {
+        name: prof.nickname,
+        registered,
+        rating: registered ? prof.rating : null,
+      };
       return {
         seat,
         joined: this.seats[seat] !== null,
@@ -330,6 +428,7 @@ export class Room {
         remainingMs: p?.remainingMs ?? this.tc.initialMs,
         movesMade: p?.movesMade ?? 0,
         pieceCount: p?.pieces.length ?? 0,
+        profile,
       };
     };
     const g = this.game;
@@ -349,6 +448,9 @@ export class Room {
       rematch: { ...this.rematch },
       gameNumber: this.gameNumber,
       forfeitMs: this.opts.forfeitMs,
+      matched: this.matched,
+      rated: g ? this.rated : this.wouldBeRated(),
+      ratingChange: this.phase === 'ended' ? this.ratingChange : null,
     };
   }
 }

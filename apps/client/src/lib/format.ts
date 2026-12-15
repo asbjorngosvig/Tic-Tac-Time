@@ -10,3 +10,19 @@ export function formatClock(ms: number): string {
   const s = totalSec % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
 }
+
+/** "12 Dec 2026" in the reader's locale. */
+export function formatDate(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+/** "+12", "−9" (true minus sign), "±0". */
+export function formatDelta(delta: number): string {
+  if (delta > 0) return `+${delta}`;
+  if (delta < 0) return `−${-delta}`;
+  return '±0';
+}

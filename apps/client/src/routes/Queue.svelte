@@ -4,6 +4,7 @@
   import Piece from '../components/Piece.svelte';
   import PixelArrow from '../components/PixelArrow.svelte';
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
+  import RatedNote from '../components/RatedNote.svelte';
   import { pixelPath, pixelWidth, PIXEL_ROWS } from '../lib/pixelFont';
   import { queue } from '../lib/queue.svelte';
   import { room } from '../lib/room.svelte';
@@ -103,6 +104,7 @@
   </div>
 
   <TimeControlPicker bind:value={queue.timeControl} />
+  <RatedNote timeControl={queue.timeControl} />
 
   <!-- Only the status note is live; the ticking counters would be announced every second. -->
   <div class="status" aria-live="polite">

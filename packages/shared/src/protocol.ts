@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { EndReason, GameResult, LastMove, MoveError } from './game.js';
 import type { Cell, Mark } from './rules.js';
 import { TIME_CONTROL_IDS, type TimeControlId } from './timeControl.js';
+import { PASSWORD_MAX } from './account.js';
 
 // ---------------------------------------------------------------------------
 // Client → server payloads (validated on the server)
@@ -24,12 +25,54 @@ export const queueJoinSchema = z
   .object({ token: tokenSchema, timeControl: timeControlIdSchema.optional() })
   .strict();
 
+// Names, accounts, profiles, leaderboards. Names and passwords are checked by the handlers (with
+// specific error codes), so the schemas only bound their size.
+const nicknameInputSchema = z.string().min(1).max(64);
+const passwordInputSchema = z.string().min(1).max(PASSWORD_MAX);
+export const sessionHelloSchema = z
+  .object({ token: tokenSchema, name: nicknameInputSchema.optional() })
+  .strict();
+export const nameSetSchema = z.object({ token: tokenSchema, name: nicknameInputSchema }).strict();
+export const tokenOnlySchema = z.object({ token: tokenSchema }).strict();
+export const registerSchema = z
+  .object({ token: tokenSchema, password: passwordInputSchema })
+  .strict();
+export const loginSchema = z
+  .object({ token: tokenSchema, name: nicknameInputSchema, password: passwordInputSchema })
+  .strict();
+export const changePasswordSchema = z
+  .object({
+    token: tokenSchema,
+    oldPassword: passwordInputSchema,
+    newPassword: passwordInputSchema,
+  })
+  .strict();
+export const profileGetSchema = z.object({ nickname: nicknameInputSchema }).strict();
+export const LEADERBOARD_MAX_LIMIT = 100;
+export const leaderboardGetSchema = z
+  .object({
+    timeControl: timeControlIdSchema,
+    limit: z.number().int().min(1).max(LEADERBOARD_MAX_LIMIT).optional(),
+    offset: z.number().int().min(0).max(1_000_000).optional(),
+    /** Optional: include the caller's own rank. */
+    token: tokenSchema.optional(),
+  })
+  .strict();
+
 export type CreateRoomPayload = z.infer<typeof createRoomSchema>;
 export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
 export type MovePayload = z.infer<typeof moveSchema>;
 export type SetTimeControlPayload = z.infer<typeof setTimeControlSchema>;
 export type PingPayload = z.infer<typeof pingSchema>;
 export type QueueJoinPayload = z.infer<typeof queueJoinSchema>;
+export type SessionHelloPayload = z.infer<typeof sessionHelloSchema>;
+export type NameSetPayload = z.infer<typeof nameSetSchema>;
+export type TokenOnlyPayload = z.infer<typeof tokenOnlySchema>;
+export type RegisterPayload = z.infer<typeof registerSchema>;
+export type LoginPayload = z.infer<typeof loginSchema>;
+export type ChangePasswordPayload = z.infer<typeof changePasswordSchema>;
+export type ProfileGetPayload = z.infer<typeof profileGetSchema>;
+export type LeaderboardGetPayload = z.infer<typeof leaderboardGetSchema>;
 
 // ---------------------------------------------------------------------------
 // Server → client
@@ -38,6 +81,14 @@ export type QueueJoinPayload = z.infer<typeof queueJoinSchema>;
 export type Seat = 'p1' | 'p2';
 export type Role = Seat | 'spectator';
 export type Phase = 'waiting' | 'countdown' | 'playing' | 'ended';
+
+/** A seated player's chosen name, and their rating if the name is registered. */
+export interface PlayerProfileView {
+  name: string;
+  registered: boolean;
+  /** Elo in the room's time control; null for unregistered names. */
+  rating: number | null;
+}
 
 export interface PlayerView {
   seat: Seat;
@@ -50,6 +101,13 @@ export interface PlayerView {
   remainingMs: number;
   movesMade: number;
   pieceCount: number;
+  /** Name (and rating if registered), or null if the player hasn't picked a name. */
+  profile: PlayerProfileView | null;
+}
+
+export interface RatingChangeView {
+  before: number;
+  after: number;
 }
 
 export interface Snapshot {
@@ -72,6 +130,71 @@ export interface Snapshot {
   gameNumber: number;
   /** How long a disconnected player has to come back before forfeiting. */
   forfeitMs: number;
+  /** The room came from the quick-match queue (only those games can be rated). */
+  matched: boolean;
+  /**
+   * Whether the current game is rated (fixed when it starts). Before a game starts: whether it
+   * will be. Only quick-match rooms between two different registered, logged-in players are
+   * rated.
+   */
+  rated: boolean;
+  /** Rating changes for the ended rated game, once recorded; otherwise null. */
+  ratingChange: Record<Mark, RatingChangeView> | null;
+}
+
+// ---------------------------------------------------------------------------
+// Accounts, profiles, leaderboards
+// ---------------------------------------------------------------------------
+
+/** This browser's name: picked (held while in use) or registered (logged in, stats saved). */
+export interface SessionView {
+  name: string;
+  registered: boolean;
+}
+
+export interface RatingView {
+  /** Elo (starts at 500). */
+  rating: number;
+  games: number;
+  wins: number;
+  losses: number;
+}
+
+export interface RecentGameView {
+  id: number;
+  timeControl: TimeControlId;
+  /** The opponent's current nickname. */
+  opponent: string;
+  result: 'win' | 'loss';
+  reason: EndReason;
+  ratingBefore: number;
+  ratingAfter: number;
+  endedAt: number;
+}
+
+export interface PublicProfile {
+  nickname: string;
+  createdAt: number;
+  /** null = no rated games in that control yet. */
+  ratings: Record<TimeControlId, RatingView | null>;
+  /** Most recent rated games, newest first. */
+  recent: RecentGameView[];
+}
+
+export interface LeaderboardEntry extends RatingView {
+  /** Position on the leaderboard (1 = best); null if not on it. */
+  rank: number | null;
+  nickname: string;
+}
+
+export interface LeaderboardPage {
+  timeControl: TimeControlId;
+  /** Registered players with at least one rated game in this control. */
+  total: number;
+  offset: number;
+  entries: LeaderboardEntry[];
+  /** The caller's standing, if they sent a token with an account and have played this control. */
+  me: LeaderboardEntry | null;
 }
 
 export type ErrorCode =
@@ -85,7 +208,28 @@ export type ErrorCode =
   /** `room:timeControl` after the opponent joined, or from anyone but the creator. */
   | 'LOCKED'
   /** `queue:join` while holding a seat in a countdown or running game. */
-  | 'IN_GAME';
+  | 'IN_GAME'
+  /** Name breaks the length or character rules (`NICKNAME_RE`). */
+  | 'NICKNAME_INVALID'
+  /** Reserved or blocklisted name. */
+  | 'NICKNAME_UNAVAILABLE'
+  /** The name has a password: log in with `account:login`. */
+  | 'NAME_REGISTERED'
+  /** Another player is using this (unregistered) name right now. */
+  | 'NAME_IN_USE'
+  /** `account:register` without a picked name. */
+  | 'NO_NAME'
+  | 'ALREADY_REGISTERED'
+  /** `account:changePassword` / `account:logout` while not logged in. */
+  | 'NOT_REGISTERED'
+  | 'PASSWORD_TOO_SHORT'
+  /** Unknown name or wrong password (deliberately the same code). */
+  | 'BAD_LOGIN'
+  /** Too many failed password attempts; wait a minute. */
+  | 'RATE_LIMITED'
+  | 'PLAYER_NOT_FOUND'
+  /** Something failed on the server (e.g. storage). */
+  | 'SERVER_ERROR';
 
 export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: ErrorCode };
 
@@ -99,6 +243,11 @@ export interface QueueStatus {
 }
 
 export type PingAck = Ack<{ t0: number; serverNow: number }>;
+export type SessionAck = Ack<{ session: SessionView | null }>;
+/** `session:hello`: `nameError` says why the remembered name couldn't be taken back. */
+export type HelloAck = Ack<{ session: SessionView | null; nameError: ErrorCode | null }>;
+export type ProfileAck = Ack<{ profile: PublicProfile }>;
+export type LeaderboardAck = Ack<LeaderboardPage>;
 
 export interface ClientToServerEvents {
   'room:create': (payload: CreateRoomPayload, ack: (res: CreateRoomAck) => void) => void;
@@ -111,6 +260,15 @@ export interface ClientToServerEvents {
   'time:ping': (payload: PingPayload, ack: (res: PingAck) => void) => void;
   'queue:join': (payload: QueueJoinPayload, ack: (res: Ack) => void) => void;
   'queue:leave': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
+  /** On every connect: who this token is, re-taking the remembered name if free. */
+  'session:hello': (payload: SessionHelloPayload, ack: (res: HelloAck) => void) => void;
+  'name:set': (payload: NameSetPayload, ack: (res: SessionAck) => void) => void;
+  'account:register': (payload: RegisterPayload, ack: (res: SessionAck) => void) => void;
+  'account:login': (payload: LoginPayload, ack: (res: SessionAck) => void) => void;
+  'account:logout': (payload: TokenOnlyPayload, ack: (res: SessionAck) => void) => void;
+  'account:changePassword': (payload: ChangePasswordPayload, ack: (res: Ack) => void) => void;
+  'profile:get': (payload: ProfileGetPayload, ack: (res: ProfileAck) => void) => void;
+  'leaderboard:get': (payload: LeaderboardGetPayload, ack: (res: LeaderboardAck) => void) => void;
 }
 
 export interface ServerToClientEvents {

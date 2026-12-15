@@ -40,7 +40,10 @@
   const increment = $derived(incrementForMove(tc, moveNumber));
   const link = $derived(`${location.origin}/game/${roomId}`);
 
+  /** The player's chosen name; before they have one, who they are to you. */
   function labelFor(mark: Mark): string {
+    const name = s?.players[mark].profile?.name;
+    if (name) return name;
     if (me === null) return `Player ${mark}`;
     return mark === me ? 'You' : 'Opponent';
   }
@@ -122,6 +125,7 @@
             {mark}
             player={s.players[mark]}
             label={labelFor(mark)}
+            you={mark === me}
             runningSince={runningSince(mark)}
             forfeitMs={s.forfeitMs}
           />
@@ -152,6 +156,8 @@
             myMark={me}
             role={room.role}
             rematch={s.rematch}
+            rated={s.rated}
+            ratingChange={s.ratingChange}
             opponentConnected={me ? s.players[other(me)].connected : true}
             onRematch={() => void room.rematch()}
             onHome={() => router.go('/')}
@@ -167,6 +173,11 @@
       <p class="sheet-head">
         <span class="tc-name">{tc.name}</span>
         <span class="tc-label tabular">{timeControlLabel(tc)}</span>
+        {#if s.rated}
+          <span class="chip rated">Rated</span>
+        {:else}
+          <span class="chip casual">Casual</span>
+        {/if}
       </p>
 
       {#if s.phase === 'waiting'}
@@ -336,6 +347,21 @@
     font-family: var(--font-term);
     font-size: 1.3rem;
     color: var(--muted);
+  }
+
+  .chip.rated,
+  .chip.casual {
+    margin-left: auto;
+    align-self: center;
+  }
+
+  .chip.rated {
+    background: var(--text);
+    color: var(--bg);
+  }
+
+  .chip.casual {
+    border-style: dashed;
   }
 
   .invite {

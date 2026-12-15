@@ -41,7 +41,7 @@ TypeScript strict end to end, pnpm workspaces, Vitest, ESLint + Prettier.
 
 ## Setup
 
-Requires Node ≥ 20 and pnpm 10 (`npm i -g pnpm` or `corepack enable pnpm`).
+Requires Node ≥ 22.13 (for the built-in `node:sqlite`) and pnpm 10 (`npm i -g pnpm` or `corepack enable pnpm`).
 
 ```bash
 pnpm install
@@ -70,7 +70,8 @@ pnpm start        # serves the client and Socket.IO on $PORT (default 3000)
 ```
 
 Environment: `PORT` (default 3000), `HOST` (default `0.0.0.0`), `STATIC_DIR` (default
-`apps/client/dist`). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
+`apps/client/dist`), `TTT_DB_PATH` (SQLite file for accounts and ratings, default
+`~/ttt-data/ttt.sqlite`; the folder is created on start). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
 (or add sticky sessions + a shared store before scaling out).
 
 To deploy, `pnpm release` builds a self-contained `release/` folder (start it with
@@ -119,6 +120,42 @@ the rights to; the chess sites' own sound files are not bundled.
 - **Matchmaking-ready.** `RoomManager` is transport-agnostic. A quick-match queue only needs to
   pair two sockets, call `rooms.create()`, and send both players the room id.
 
+## Accounts and ratings
+
+- **Pick a name, no sign-up.** On the first visit a small dialog asks for a name (3–16 letters,
+  digits, `_`, `-`; reserved names and a small slur blocklist are refused). That's all you need to
+  play. The browser remembers it and sends it with its session token on every connect
+  (`session:hello`). It shows in the header (click it to change name or log in) and on the
+  clock faces. An unregistered name is only reserved while in use: nobody else can take it while
+  any of your tabs is connected, or for 5 minutes after the last one disconnects (so a refresh
+  doesn't lose it). No stats are kept for it.
+- **Add a password to keep it.** On `/profile` you can add a password (at least 8 characters) to
+  the name you're using. The name is then yours for good, and rated games, wins, losses and
+  rating are saved. There is no reset: forget the password and the account is lost (the form
+  says so). Passwords are hashed with scrypt and a random per-account salt and compared in
+  constant time; session tokens are stored as SHA-256 hashes.
+- **Log in / log out.** Picking a registered name asks for its password; the right one links this
+  browser's token to the account (other browsers stay logged in). Failed passwords are limited to
+  5 a minute per name and per connection (`RATE_LIMITED`). Log out unlinks this browser and goes
+  back to picking a name. Changing the password (with the old one) logs out every other browser.
+- **What's rated.** Only quick-match games between two **different** registered, logged-in
+  players, including rematches in the matched room (decided when each game starts). If either
+  player's name has no password, the game is casual for both
+  (the `/play` page says so). Link games are always casual, so ratings can't be farmed with a
+  friend. Wins by line, timeout, resignation and abandonment all count; a game that never
+  started doesn't.
+- **Elo**, a separate rating per time control. Everyone starts at **500**. After each rated game:
+  expected score `E = 1 / (1 + 10^((Rb − Ra) / 400))`, new rating `R + K·(S − E)` with `K = 32`,
+  `S = 1` for a win and `0` for a loss, rounded to a whole number and never below **100**. Equal
+  ratings move ±16; a 100-point favourite gains 12 for a win. The two changes mirror each other
+  unless the floor kicks in. The leaderboard ranks every registered player with at least one
+  rated game in that control (`packages/shared/src/elo.ts`).
+- **Storage.** One SQLite file (Node's built-in `node:sqlite`) behind a `Store` interface
+  (`apps/server/src/store/`), with tables for accounts (name, password hash and salt), linked tokens, ratings and rated
+  games. Names in use without a password live only in memory.
+  `TTT_DB_PATH` sets the file (default `~/ttt-data/ttt.sqlite`, outside the app and release
+  folders). Tables are created and migrated on start. Back it up by copying the file.
+
 ## Protocol
 
 Socket.IO events. Every client → server event takes a payload and an **ack callback**, answered
@@ -138,6 +175,26 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 | `time:ping`       | `{ t0 }`                                 | `{ ok, t0, serverNow }`           | `INVALID_PAYLOAD`                                                                                         |
 | `queue:join`      | `{ token, timeControl? }`                | `{ ok }`                          | `IN_GAME` (seated in a countdown/running game), `INVALID_PAYLOAD`                                         |
 | `queue:leave`     | `{}`                                     | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
+
+Accounts, profiles and leaderboards (`SERVER_ERROR` if storage fails; `INVALID_PAYLOAD` for
+malformed payloads):
+
+| Event                    | Payload                                                | Ack (success)                                           | Errors                                                                       |
+| ------------------------ | ------------------------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `session:hello`          | `{ token, name? }` (on every connect)                  | `{ ok, session: SessionView \| null, nameError }`       | (`nameError`: why the remembered name couldn't be taken back)                |
+| `name:set`               | `{ token, name }`                                      | `{ ok, session }` (a new name while logged in logs out) | `NICKNAME_INVALID`, `NICKNAME_UNAVAILABLE`, `NAME_REGISTERED`, `NAME_IN_USE` |
+| `account:register`       | `{ token, password }`                                  | `{ ok, session }`                                       | `NO_NAME`, `ALREADY_REGISTERED`, `PASSWORD_TOO_SHORT`, `NAME_REGISTERED`     |
+| `account:login`          | `{ token, name, password }`                            | `{ ok, session }`                                       | `BAD_LOGIN` (unknown name or wrong password), `RATE_LIMITED`                 |
+| `account:logout`         | `{ token }`                                            | `{ ok, session: null }`                                 |                                                                              |
+| `account:changePassword` | `{ token, oldPassword, newPassword }`                  | `{ ok }` (other browsers are logged out)                | `NOT_REGISTERED`, `BAD_LOGIN`, `PASSWORD_TOO_SHORT`, `RATE_LIMITED`          |
+| `profile:get`            | `{ nickname }` (case-insensitive)                      | `{ ok, profile: PublicProfile }`                        | `PLAYER_NOT_FOUND`                                                           |
+| `leaderboard:get`        | `{ timeControl, limit? (1–100, 25), offset?, token? }` | `{ ok, timeControl, total, offset, entries, me }`       |                                                                              |
+
+`SessionView = { name, registered }`. `PublicProfile` (registered names only) has
+`ratings` per control (`{ rating, games, wins, losses } | null`) and the last 20 rated games
+(`opponent`, `result`, `reason`, `ratingBefore`, `ratingAfter`, `endedAt`). Leaderboard `entries`
+are players with a rated game in that control, best first, with `rank`; `me` is the caller's own
+entry when the token is logged in with games in that control.
 
 `role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
 spectates.
@@ -162,6 +219,7 @@ spectates.
     remainingMs: number;             // as of turnStartedAt for the mover, else frozen
     movesMade: number;
     pieceCount: number;
+    profile: { name: string; registered: boolean; rating: number | null } | null; // null = no name picked; Elo only when registered
   }>;
   board: ('X' | 'O' | null)[];       // 9 cells, no placement order
   toMove: 'X' | 'O';
@@ -171,6 +229,9 @@ spectates.
   rematch: { p1: boolean; p2: boolean };
   gameNumber: number;
   forfeitMs: number;
+  matched: boolean;                  // room came from the quick-match queue
+  rated: boolean;                    // this game is rated (fixed at its start; before: will it be)
+  ratingChange: Record<'X' | 'O', { before: number; after: number }> | null; // after a rated game
 }
 ```
 

@@ -1,5 +1,4 @@
 import type { Server, Socket } from 'socket.io';
-import type { z } from 'zod';
 import {
   createRoomSchema,
   emptySchema,
@@ -13,8 +12,11 @@ import {
   type Role,
   type ServerToClientEvents,
 } from '@ttt/shared';
+import { attachAccountHandlers } from './accountSocket.js';
 import type { Clock } from './clock.js';
+import { handler } from './handler.js';
 import type { Matchmaker } from './matchmaker.js';
+import type { PlayerService } from './players.js';
 import type { Room } from './room.js';
 import type { RoomManager } from './roomManager.js';
 
@@ -26,39 +28,23 @@ interface SocketData {
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, object, SocketData>;
 type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, object, SocketData>;
 
-/**
- * Wraps a handler so it validates the payload and always answers through the ack.
- * Malformed messages (bad payload, missing ack callback) never reach game logic.
- */
-function handler<S extends z.ZodType, R extends Ack<object>>(
-  schema: S,
-  fn: (payload: z.infer<S>) => R,
-) {
-  return (payload: unknown, ack: unknown): void => {
-    if (typeof ack !== 'function') return;
-    const reply = ack as (res: R | Ack) => void;
-    const parsed = schema.safeParse(payload);
-    if (!parsed.success) {
-      reply({ ok: false, error: 'INVALID_PAYLOAD' });
-      return;
-    }
-    try {
-      reply(fn(parsed.data));
-    } catch (err) {
-      console.error('handler error', err);
-      reply({ ok: false, error: 'INVALID_PAYLOAD' });
-    }
-  };
-}
-
 export function attachSocketHandlers(
   io: GameServer,
   rooms: RoomManager,
   matchmaker: Matchmaker,
   clock: Clock,
+  players: PlayerService,
 ): void {
   rooms.onRoomCreated = (room: Room) => {
     room.onChange = () => io.to(room.id).emit('room:state', room.snapshot());
+    players.attachRoom(room);
+  };
+  // A name change, login or logout shows up in every room where that token is seated.
+  players.onSessionChanged = (token) => {
+    for (const room of rooms.roomsWith(token)) {
+      const seat = room.seatOf(token);
+      if (seat) void players.refreshSeat(room, seat);
+    }
   };
 
   matchmaker.onMatched = ({ roomId, players }) => {
@@ -140,7 +126,11 @@ export function attachSocketHandlers(
         socket.data.roomId = room.id;
         socket.data.role = role;
         void socket.join(room.id);
-        if (role !== 'spectator') room.connect(role);
+        if (role !== 'spectator') {
+          room.connect(role);
+          // Show the player's nickname and rating (looked up on every join).
+          void players.refreshSeat(room, role);
+        }
         return { ok: true as const, role, snapshot: room.snapshot() };
       }),
     );
@@ -148,7 +138,12 @@ export function attachSocketHandlers(
     socket.on(
       'room:timeControl',
       handler(setTimeControlSchema, ({ timeControl }) =>
-        asPlayer((room, seat) => room.setTimeControl(seat, timeControl)),
+        asPlayer((room, seat) => {
+          const res = room.setTimeControl(seat, timeControl);
+          // Ratings are per control: show the creator's rating in the new one.
+          if (res.ok) void players.refreshSeat(room, seat);
+          return res;
+        }),
       ),
     );
 
@@ -189,6 +184,8 @@ export function attachSocketHandlers(
         return { ok: true as const };
       }),
     );
+
+    attachAccountHandlers(socket, players);
 
     socket.on('disconnect', () => {
       matchmaker.leave(socket.id);

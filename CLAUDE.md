@@ -39,49 +39,82 @@ packages/shared/src/
   game.ts       GameState (carries its TimeControl) + pure functions: createGame(startedAt, tc),
                 applyMove, checkTimeout, resign, abandon,
                 remainingAt, msUntilTimeout. No I/O, no timers, no Date.now(): time is a parameter.
-  protocol.ts   zod schemas for client→server payloads (timeControlIdSchema), Snapshot/PlayerView types, ErrorCode,
+  protocol.ts   zod schemas for client→server payloads (timeControlIdSchema, account/profile/
+                leaderboard schemas), Snapshot/PlayerView types, account views, ErrorCode,
                 typed ClientToServerEvents / ServerToClientEvents
+  elo.ts        basic Elo: ELO_START 500, ELO_K 32, ELO_FLOOR 100, expectedScore, eloUpdate,
+                rateGame(winner, loser) → whole-number ratings
+  account.ts    name rules (NICKNAME_RE, nicknameProblem: length/chars/reserved+blocklist,
+                nicknameKey = lowercase), PASSWORD_MIN 8 / PASSWORD_MAX, NAME_GRACE_MS (5 min),
+                LOGIN_MAX_FAILURES 5 per LOGIN_WINDOW_MS (1 min)
   *.test.ts     Vitest unit tests
 apps/server/src/
-  index.ts      entry: reads --port / PORT / HOST / STATIC_DIR, friendly EADDRINUSE message
-  app.ts        createApp(): http server + sirv (serves the built client with a fallback for page
-                routes) + Socket.IO + /healthz
+  index.ts      entry: reads --port / PORT / HOST / STATIC_DIR / TTT_DB_PATH (default
+                ~/ttt-data/ttt.sqlite), friendly EADDRINUSE message; imports quietSqlite first
+                and loads the app dynamically
+  quietSqlite.ts  drops node:sqlite's ExperimentalWarning (also a Vitest setup file)
+  app.ts        createApp({store?}): http server + sirv (serves the built client with a fallback
+                for page routes) + Socket.IO + /healthz; store defaults to in-memory SQLite
+  store/        store.ts (async Store interface: accounts, tokens, ratings, rated games,
+                leaderboards); sqliteStore.ts (node:sqlite, loaded lazily via createRequire;
+                migrations via PRAGMA user_version; ':memory:' in tests)
+  names.ts      NameRegistry (unregistered names held per token while any socket is connected,
+                plus a grace period), FailureLimiter (failed passwords per key in a window)
+  players.ts    PlayerService: hello/setName/register/login/logout/changePassword (scrypt +
+                per-account salt, timingSafeEqual), onSessionChanged, profile, leaderboard,
+                identify(token, tc) → SeatProfile, refreshSeat, attachRoom (records rated games
+                one at a time: rateGame → store.saveRatedGame → room.setRatingChange)
+  handler.ts    handler(): validates with zod, always replies via the ack, supports async
+                handlers (rejection → SERVER_ERROR); ignores events with no ack callback
+  accountSocket.ts  session:hello, name:set, account:*, profile:get, leaderboard:get handlers
   clock.ts      Clock interface; createSystemClock(); ManualClock (fake time for tests)
-  room.ts       Room: time control (fixed per room), seats/tokens, phases (waiting→countdown→playing→ended), turn timer,
-                30 s forfeit timer, rematch (swaps X/O), snapshot(), isExpired()
+  room.ts       Room: time control (fixed per room), `matched` flag, seats/tokens, seat profiles,
+                phases (waiting→countdown→playing→ended), turn timer, 30 s forfeit timer, rematch
+                (swaps X/O), rated flag fixed at game start, onGameEnded, snapshot(), isExpired()
   roomManager.ts  create/get rooms, sweep expired rooms every 30 s. Doesn't depend on
                 Socket.IO
   matchmaker.ts Matchmaker: one quick-match FIFO per time control, keyed by session token (member
                 ids = socket ids; a token is in one queue at a time);
                 pairs two distinct tokens → rooms.create() → claims p1/p2 → onMatched; 15 s join
                 deadline → onNoShow + room removed. No Socket.IO
-  socket.ts     event handlers; `handler()` wrapper validates with zod and always replies via
-                the ack; ignores events with no ack callback
+  socket.ts     room/game/queue event handlers; refreshes a seat's profile on every room:join
   test/         helpers.ts (harness: real server + real socket.io-client + ManualClock;
-                h.queue() for queue clients), game.int.test.ts, queue.int.test.ts,
-                timeControl.int.test.ts
+                h.queue() for queue clients, h.call(event, payload), h.browser(token?), h.named(name), h.account(name, password),
+                h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings
+                .int.test.ts
 apps/client/src/
   main.ts, App.svelte (header chips, mute toggle, page switch), app.css (pixel-arcade design
                 system: colour tokens incl. `--a-*`, `--font-pixel` Silkscreen + `--font-term`
                 VT323 (<link>ed in index.html), shared classes `.page .page-title .kicker .lede
                 .panel .btn .btn.primary(.big) .btn.danger .chip .chip.locked .dither-top .blink
-                .sr-only .tabular`). Reuse these instead of restyling per page.
+                .sr-only .tabular .field .input .field-hint .field-error`). Reuse these instead
+                of restyling per page.
   routes/       Landing (Create game + contents), Rules (/rules, figures built from shared
-                incrementForMove), Reserved (/profile, /leaderboards, unknown paths: no fake data),
+                incrementForMove), Profile (/profile: unregistered → add-a-password form + Log in;
+                registered → own profile + change password + log out; /profile/:name: anyone
+                registered),
+                Leaderboards (tabs per control, one ranked table, own row
+                highlighted), Reserved (404 only),
                 Game (clock case, board, scoresheet, resign, invite), Queue (/play: searching
                 screen, elapsed time, players searching, Cancel)
   components/   TimeControlPicker (radio group, bind:value; in CreateGame and Queue), Board,
                 Clock (one chess-clock face; redraws every animation frame, tenths under 10 s),
                 Piece (pixel X/O sprite used everywhere), PixelArrow, CreateGame, Countdown,
-                ResultOverlay (docks below the board under 560px)
-  lib/          socket.ts (one shared socket), timeControl.svelte.ts (last-picked control, in
+                ResultOverlay (docks below the board under 560px; rating change after rated
+                games), ProfileView (ratings + recent rated games), NameDialog (choose a
+                name on first visit / log in / change name; opened from the header chip),
+                RatedNote (on /play: rated or casual)
+  lib/          account.svelte.ts (`player`: this browser's name/session, remembered in
+                localStorage 'ttt.name' and re-sent via session:hello on every connect;
+                setName/login/register/logout/changePassword, openDialog; fetchProfile, fetchLeaderboard, error texts), socket.ts (one shared socket), timeControl.svelte.ts (last-picked control, in
                 localStorage), queue.svelte.ts (quick-match store: join/leave,
                 re-joins after reconnect, router.go('/game/:id') on queue:matched), room.svelte.ts (state store; rejoins on reconnect;
                 triggers sounds), timeSync.ts (5 pings, keep the lowest-round-trip sample, estimate
                 server-clock offset), session.ts (token in localStorage, read once per page load),
                 sound.ts (bundled `lib/Sound/chess_move_sound.mp3` for moves, Web Audio
                 synthesis as fallback and for the end sound), pixelFont.ts (bitmap text as SVG
-                paths), router.svelte.ts (`page` getter + `link` click handler), format.ts
+                paths), router.svelte.ts (`page`/`gameId`/`profileName` getters + `link` click
+                handler), format.ts (clock, date, rating delta)
 ```
 
 ## Architecture rules
@@ -132,7 +165,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (98 tests)
+pnpm test           # Vitest projects: shared + server (147 tests)
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
 pnpm format         # Prettier (+ svelte plugin); format:check in CI
@@ -147,6 +180,29 @@ Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
 CI runs the same checks on push to `main` and on pull requests (`.github/workflows/ci.yml`, Node 22,
 Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke test that starts
 `release/` without `node_modules` and checks `/healthz`, `/` and a Socket.IO handshake.
+
+- **Names and accounts (like a chat room):** you pick a name to play (3–16 `[A-Za-z0-9_-]`,
+  case-insensitive, reserved names + small slur blocklist); no sign-up. The client remembers it
+  and sends `session:hello {token, name}` on every connect. An unregistered name lives only in
+  memory (`NameRegistry`): taken while any socket of its token is connected, then for 5 min
+  (`NAME_GRACE_MS`). `name:set` → `NAME_REGISTERED` (log in instead) or `NAME_IN_USE`.
+  `account:register {password}` (≥ 8 chars) makes the current name an account: stats are saved
+  from then on. `account:login` links the token (other tokens stay logged in); failures are
+  limited to 5/min per name and per socket. `account:logout` unlinks; picking another name
+  while logged in also logs out. `account:changePassword` (old + new) logs out every other
+  token. No recovery codes and no reset: a forgotten password means a lost account. The server
+  stores scrypt hashes with per-account salts and SHA-256 hashes of tokens, never raw values,
+  and never logs or returns passwords. Seat profiles refresh when a session changes.
+- **Ratings:** basic Elo per time control: start 500, K = 32 for everyone, rounded to whole
+  numbers, floor 100 (equal ratings → ±16). A game is rated only in a `matched` (quick-match)
+  room with two **different** registered, logged-in players seated, decided when each game starts (rematches
+  included). An opponent without a password → unrated for both. Link games are never rated. The leaderboard
+  ranks every registered player with at least one rated game in that control (no provisional
+  state). Each rated game is stored with both players'
+  before/after ratings.
+- **Storage:** `Store` interface (async, so MySQL can replace it); the SQLite file is at
+  `TTT_DB_PATH`, default `~/ttt-data/ttt.sqlite` (outside any deploy folder; Docker uses
+  `/data/ttt.sqlite`). Tests use `:memory:`. Still one process.
 
 ## Conventions
 
@@ -187,6 +243,12 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
 - Line endings: `.gitattributes` forces LF (the machine has `core.autocrlf=true`); Prettier
   fails on CRLF files, so run `pnpm format` if a merge leaves CRLF behind.
 - Small text must stay readable: pixel-font text ≥ 0.75rem and ≥ 4.5:1 contrast (QA checks it).
+- `node:sqlite` needs Node ≥ 22.13 (no flag) and prints an ExperimentalWarning; `quietSqlite.ts`
+  filters it. Keep `sqliteStore.ts` loading it through `createRequire`, not a static import: the
+  bundler hoists static imports above the filter. tsup `target: 'node22'`, `splitting: false`.
+- Testing rated games in one browser: use different origins for separate tokens, e.g.
+  `localhost:5174`, `[::1]:5174`, `third.localhost:5174`. Point `TTT_DB_PATH` at a scratch file
+  so test accounts don't land in `~/ttt-data`.
 - Deploying: exactly ONE instance (rooms are in memory; long-polling works without sticky
   sessions only for that reason), and the DB file (`TTT_DB_PATH`) must live outside the deploy
   folder so uploading a release can't overwrite it. The server bundle inlines every npm dep
@@ -210,5 +272,10 @@ The whole client uses the pixel-arcade design (front page, header, game, rules, 
 Time controls (Bullet / Standard / Rapid) are built and verified in a browser: picker on create
 and `/play`, bullet and rapid games, a bullet queue match, and no cross-control matching.
 
-Planned next: nickname accounts (no password, recovery code), Glicko-2 ratings per time control
-from quick-match games only, Profile + Leaderboard pages, SQLite storage. Out of scope: chat.
+Accounts, Elo ratings and leaderboards are built and verified in a browser. Names work
+like a chat room: the name dialog on first visit, a name in use refused on a second origin,
+both names on the clock faces in a casual quick match, both players adding a password, a rated
+bullet match (500 → 516 / 484 on the faces, "−16 · opponent +16" on the result card, both
+ranked on the leaderboard), a wrong then right password logging in on a third
+origin with the saved stats, and logging out back to the name dialog. The release
+bundle runs without node_modules and creates the DB at the default path. Out of scope: chat.

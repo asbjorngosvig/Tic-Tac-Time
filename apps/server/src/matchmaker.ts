@@ -171,7 +171,7 @@ export class Matchmaker {
     while (this.queue(tc).size >= 2) {
       const a = this.take(tc);
       const b = this.take(tc);
-      const room = this.rooms.create(tc);
+      const room = this.rooms.create(tc, true);
       // Pre-claim both seats so nobody else can take them through the link.
       room.claim(a.token);
       room.claim(b.token);

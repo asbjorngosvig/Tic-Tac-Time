@@ -26,7 +26,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 # The release bundles every dependency: no install step, no node_modules.
 COPY --from=build --chown=node:node /src/release/ ./
-# Persistent data (the coming SQLite database) lives in a volume, outside the app folder.
+# Persistent data (the SQLite database with accounts and ratings) lives in a volume, outside the app folder.
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
 USER node

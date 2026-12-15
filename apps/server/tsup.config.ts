@@ -9,7 +9,10 @@ export default defineConfig({
   entry: ['src/index.ts'],
   format: ['esm'],
   platform: 'node',
-  target: 'node20',
+  // node:sqlite (accounts and ratings) needs Node 22.13+.
+  target: 'node22',
+  // One file: release/ ships only this bundle.
+  splitting: false,
   clean: true,
   // Self-contained bundle: inline every npm dependency (socket.io, sirv, zod, @ttt/shared), so a
   // deploy needs only `node` and no `node_modules`. Node built-ins (incl. `node:sqlite`) stay

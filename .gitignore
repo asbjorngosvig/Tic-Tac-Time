@@ -6,3 +6,6 @@ coverage
 .env
 .claude/worktrees
 release
+
+# SQLite database, if TTT_DB_PATH points into the repo (default is ~/ttt-data/ttt.sqlite)
+data/

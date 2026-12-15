@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,magenta \"pnpm --filter @ttt/server dev\" \"pnpm --filter @ttt/client dev\"",

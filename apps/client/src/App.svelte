@@ -2,11 +2,15 @@
   import { router } from './lib/router.svelte';
   import { room } from './lib/room.svelte';
   import { isMuted, setMuted } from './lib/sound';
+  import { player } from './lib/account.svelte';
   import Piece from './components/Piece.svelte';
+  import NameDialog from './components/NameDialog.svelte';
   import Landing from './routes/Landing.svelte';
   import Game from './routes/Game.svelte';
   import Rules from './routes/Rules.svelte';
   import Queue from './routes/Queue.svelte';
+  import Profile from './routes/Profile.svelte';
+  import Leaderboards from './routes/Leaderboards.svelte';
   import Reserved from './routes/Reserved.svelte';
 
   let muted = $state(isMuted());
@@ -27,7 +31,8 @@
   } as const;
 
   $effect(() => {
-    document.title = TITLES[router.page];
+    const name = router.profileName;
+    document.title = name ? `${name} · Tic Tac Time` : TITLES[router.page];
   });
 </script>
 
@@ -48,11 +53,24 @@
         target={router.gameId ? '_blank' : null}>Rules</a
       >
     {/if}
+    {#if player.session}
+      <button
+        class="chip me"
+        onclick={() => player.openDialog()}
+        aria-haspopup="dialog"
+        title={player.session.registered ? 'Logged in' : 'Change name or log in'}
+      >
+        <span class="me-name">{player.session.name}</span>
+        {#if player.session.registered}<span class="sr-only">(logged in)</span>{/if}
+      </button>
+    {/if}
     <button class="chip sound" onclick={toggleMute} aria-pressed={!muted}>
       Sound <span class="state">{muted ? 'off' : 'on'}</span>
     </button>
   </div>
 </header>
+
+<NameDialog />
 
 <main>
   {#if router.page === 'game' && router.gameId}
@@ -64,11 +82,11 @@
   {:else if router.page === 'rules'}
     <Rules />
   {:else if router.page === 'profile'}
-    <Reserved kind="profile" />
+    <Profile />
   {:else if router.page === 'leaderboards'}
-    <Reserved kind="leaderboards" />
+    <Leaderboards />
   {:else if router.page === 'missing'}
-    <Reserved kind="missing" />
+    <Reserved />
   {:else}
     <Landing />
   {/if}
@@ -121,6 +139,21 @@
     display: flex;
     align-items: center;
     gap: 0.6rem;
+  }
+
+  .me-name {
+    display: inline-block;
+    max-width: 10ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    /* VT323 keeps the name's case (Silkscreen has no lowercase). */
+    font-family: var(--font-term);
+    font-size: 1.3rem;
+    letter-spacing: 0.02em;
+    line-height: 0.6;
+    text-transform: none;
   }
 
   .offline {

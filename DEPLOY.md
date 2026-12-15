@@ -16,7 +16,7 @@ pnpm release      # builds the client and server, then fills release/
 | `app.js`       | the startup file (Passenger's default name); it loads `server.mjs` |
 | `server.mjs`   | the server, with all of its npm dependencies bundled in (~1.4 MB)  |
 | `public/`      | the game's web page (HTML, JS, CSS, fonts, sounds)                 |
-| `package.json` | name, required Node version (≥ 20), `npm start` = `node app.js`    |
+| `package.json` | name, required Node version (≥ 22.13), `npm start` = `node app.js` |
 | `README.txt`   | a short version of this page                                       |
 
 Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** when idle, so a
@@ -33,16 +33,20 @@ Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** whe
   instance it would break.
 - **Settings** come from environment variables, all optional:
 
-  | Variable      | Meaning                                                                       |
-  | ------------- | ----------------------------------------------------------------------------- |
-  | `PORT`        | port to listen on (default 3000). Passenger and Railway set it themselves.    |
-  | `HOST`        | address to bind (default `0.0.0.0`)                                           |
-  | `STATIC_DIR`  | serve the web page from another folder (default: `public/` next to the app)   |
-  | `TTT_DB_PATH` | database file (for accounts and ratings, coming soon). See "Data" just below. |
+  | Variable      | Meaning                                                                     |
+  | ------------- | --------------------------------------------------------------------------- |
+  | `PORT`        | port to listen on (default 3000). Passenger and Railway set it themselves.  |
+  | `HOST`        | address to bind (default `0.0.0.0`)                                         |
+  | `STATIC_DIR`  | serve the web page from another folder (default: `public/` next to the app) |
+  | `TTT_DB_PATH` | database file for accounts and ratings. See "Data" just below.              |
 
-- **Data.** Once accounts and ratings exist, the game stores them in one SQLite file. Put that
-  file **outside the folder you upload releases into** (for example `~/ttt-data/ttt.sqlite`), so
-  uploading a new version can never overwrite or delete it. Back it up by copying the file.
+- **Data.** Accounts and ratings live in one SQLite file. By default it is
+  **`~/ttt-data/ttt.sqlite`** (the `ttt-data` folder in the home directory of the user running
+  the app), which is outside the folder you upload releases into, so uploading a new version
+  can never overwrite or delete it. The folder and file are created on first start, and the
+  startup log prints the path (`Accounts and ratings: …`). Set `TTT_DB_PATH` to put it
+  elsewhere (Docker uses `/data/ttt.sqlite` on a volume). Back it up by copying the file
+  (together with any `ttt.sqlite-wal` next to it, or while the app is stopped).
 - **Health check:** `GET /healthz` answers `ok`. Use it to check that the app is up.
 - **Logs:** on start the server prints one line with its version, port and web-page folder,
   for example `Tic Tac Time 0.1.0 listening on http://0.0.0.0:3000 (node v22.13.1, static …)`.
@@ -51,15 +55,9 @@ Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** whe
 
 ### Which Node version?
 
-Node **20 or newer** runs the game today. The coming accounts/ratings feature uses Node's
-built-in SQLite (`node:sqlite`), which needs **Node 22.13 or newer**, so pick Node 22 (or 24)
-when you can.
-
-If that feature ends up using `better-sqlite3` instead, note that it is a native module and
-can't be bundled into `server.mjs`. In that case the release's `package.json` would list it as a
-dependency, and you'd run `npm install --omit=dev` once inside the release folder **on the
-server** (so it is compiled for the server's system and Node version). Everything else stays
-bundled.
+**Node 22.13 or newer** (22 or 24). Accounts and ratings use Node's built-in SQLite
+(`node:sqlite`), which needs no install and no native module, so the release still has no
+`node_modules`.
 
 ---
 
@@ -80,15 +78,16 @@ visitor arrives and puts it behind the host's web server.
    _An open game keeps a connection open, so games in progress aren't cut off, but a game
    link waiting for a friend could be lost if nobody is connected. Ask whether it can be
    turned off or set long._
-4. **Which Node.js versions can I choose?** Needs **≥ 20**, and **≥ 22.13** for the database.
+4. **Which Node.js versions can I choose?** Needs **≥ 22.13**.
 
 ### 2. Create the Node.js app in the control panel
 
 - **Application root:** a folder in your home directory, e.g. `~/tictactime`.
 - **Startup file:** `app.js` (the default; that's the file in `release/`).
 - **Node.js version:** the newest offered (22 or later).
-- **Environment variables:** add `TTT_DB_PATH=/home/<your-user>/ttt-data/ttt.sqlite`. Leave
-  `PORT` alone: Passenger handles the port itself.
+- **Environment variables:** none needed: the database goes to `~/ttt-data/ttt.sqlite`. (Set
+  `TTT_DB_PATH` only to put it somewhere else.) Leave `PORT` alone: Passenger handles the port
+  itself.
 - **Domain / URL:** the (sub)domain the game should live on, e.g. `play.example.dk`.
 
 ### 3. Upload the release
@@ -107,12 +106,10 @@ There is no install step. (Alternative, if the server has git and pnpm: clone th
 the server, run `pnpm install && pnpm release` there, and point the application root at the
 `release/` folder; then `git pull && pnpm release` updates it.)
 
-### 4. Make the data folder (outside the app folder)
+### 4. The data folder (outside the app folder)
 
-```bash
-ssh <user>@<host>
-mkdir -p ~/ttt-data
-```
+The app creates `~/ttt-data/` on its first start. If you set `TTT_DB_PATH` elsewhere, make sure
+the app's user can write to that folder.
 
 ### 5. Restart and check
 

@@ -20,11 +20,12 @@ export class RoomManager {
     this.scheduleSweep();
   }
 
-  create(timeControl: TimeControlId = DEFAULT_TIME_CONTROL): Room {
+  /** `matched`: created by the quick-match queue, so its games can be rated. */
+  create(timeControl: TimeControlId = DEFAULT_TIME_CONTROL, matched = false): Room {
     let id: string;
     do id = randomBytes(6).toString('base64url');
     while (this.rooms.has(id));
-    const room = new Room(id, this.clock, this.roomOptions, timeControl);
+    const room = new Room(id, this.clock, this.roomOptions, timeControl, matched);
     this.rooms.set(id, room);
     this.onRoomCreated(room);
     return room;
@@ -43,6 +44,11 @@ export class RoomManager {
   liveRoomOf(token: string): Room | undefined {
     for (const room of this.rooms.values()) if (room.live && room.holdsSeat(token)) return room;
     return undefined;
+  }
+
+  /** Rooms where `token` holds a seat. */
+  roomsWith(token: string): Room[] {
+    return [...this.rooms.values()].filter((r) => r.holdsSeat(token));
   }
 
   get size(): number {

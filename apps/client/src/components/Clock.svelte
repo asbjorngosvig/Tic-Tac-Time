@@ -9,13 +9,16 @@
   interface Props {
     mark: Mark;
     player: PlayerView;
+    /** The player's name, or a fallback ("You", "Opponent", "Player X") before they pick one. */
     label: string;
+    /** This face is the viewer's own. */
+    you?: boolean;
     /** Server timestamp the clock started running, or null when stopped. */
     runningSince: number | null;
     forfeitMs: number;
   }
 
-  let { mark, player, label, runningSince, forfeitMs }: Props = $props();
+  let { mark, player, label, you = false, runningSince, forfeitMs }: Props = $props();
 
   let now = $state(serverNow());
 
@@ -64,13 +67,20 @@
   </div>
   <div class="who">
     <span class="glyph"><Piece {mark} /></span>
-    <span class="name">{label}</span>
+    <span class="name" class:named={player.profile !== null} title={label}
+      >{label}{#if you && player.profile}<span class="sr-only"> (you)</span>{/if}</span
+    >
     <span class="pieces" aria-label="{player.pieceCount} of {MAX_PIECES} pieces on board">
       {#each Array(MAX_PIECES) as _, i (i)}
         <span class="pip" class:filled={i < player.pieceCount}></span>
       {/each}
     </span>
   </div>
+  {#if player.profile?.registered && player.profile.rating !== null}
+    <div class="ident">
+      <span class="rating tabular">Rating {player.profile.rating}</span>
+    </div>
+  {/if}
   {#if !player.joined}
     <div class="status">Waiting…</div>
   {:else if !player.connected}
@@ -167,12 +177,24 @@
   }
 
   .name {
-    flex: 1 0 auto;
+    flex: 1 1 auto;
+    min-width: 0;
     font-family: var(--font-pixel);
     font-size: 0.75rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A chosen name keeps its case (VT323); long names are cut with an ellipsis. */
+  .name.named {
+    font-family: var(--font-term);
+    font-size: 1.35rem;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    text-transform: none;
   }
 
   .pieces {
@@ -189,6 +211,19 @@
 
   .pip.filled {
     background: var(--c);
+  }
+
+  .ident {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    min-width: 0;
+    font-size: 1.25rem;
+    line-height: 1;
+  }
+
+  .rating {
+    flex: none;
   }
 
   .status {

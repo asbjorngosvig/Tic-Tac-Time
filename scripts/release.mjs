@@ -1,4 +1,4 @@
-// Assembles `release/`: a folder you can copy to any machine with Node ≥ 20 and start with
+// Assembles `release/`: a folder you can copy to any machine with Node ≥ 22.13 and start with
 // `node app.js`. No `npm install` / `node_modules` needed. Run via `pnpm release` (which builds
 // first). See DEPLOY.md.
 import {
@@ -54,7 +54,7 @@ writeFileSync(
       private: true,
       description: 'Tic Tac Time production build. Start with `node app.js`. No install step.',
       main: 'app.js',
-      engines: { node: '>=20' },
+      engines: { node: '>=22.13' },
       scripts: { start: 'node app.js' },
     },
     null,
@@ -67,7 +67,7 @@ writeFileSync(
   `Tic Tac Time ${version} — production build
 ==========================================
 
-Start:     node app.js         (needs Node.js 20 or newer; nothing to install)
+Start:     node app.js         (needs Node.js 22.13 or newer; nothing to install)
 Health:    GET /healthz  ->  "ok"
 
 Files
@@ -80,8 +80,9 @@ Environment variables (all optional)
   PORT          port to listen on (default 3000; Passenger sets this itself)
   HOST          address to bind (default 0.0.0.0)
   STATIC_DIR    serve the web page from another folder (default: public/ next to server.mjs)
-  TTT_DB_PATH   database file, once accounts/ratings exist. Keep it OUTSIDE this folder, so
-                uploading a new release never overwrites it.
+  TTT_DB_PATH   SQLite file for accounts and ratings (default: ttt-data/ttt.sqlite in the
+                home directory). Keep it OUTSIDE this folder, so uploading a new release
+                never overwrites it. Back it up by copying the file.
 
 Rules for hosting
   * Run exactly ONE instance. Games live in the server's memory.

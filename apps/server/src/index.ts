@@ -1,6 +1,13 @@
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from './app.js';
+
+import './quietSqlite.js';
+
+// Loaded dynamically so quietSqlite runs before node:sqlite is linked.
+const { createApp } = await import('./app.js');
+const { openSqliteStore } = await import('./store/sqliteStore.js');
 
 const version = process.env.TTT_VERSION ?? 'dev';
 
@@ -34,7 +41,11 @@ function resolveStaticDir(): string {
 }
 const staticDir = resolveStaticDir();
 
-const app = createApp({ staticDir });
+// Accounts and ratings. The default lives in the home directory, outside the app and release
+// folders, so replacing a deploy never touches it.
+const dbPath = resolve(process.env.TTT_DB_PATH ?? join(homedir(), 'ttt-data', 'ttt.sqlite'));
+const store = openSqliteStore(dbPath);
+const app = createApp({ staticDir, store });
 let actualPort: number;
 try {
   actualPort = await app.listen(port, host);
@@ -52,6 +63,7 @@ console.log(
   `Tic Tac Time ${version} listening on http://${host}:${actualPort} ` +
     `(node ${process.version}, static ${existsSync(staticDir) ? staticDir : `${staticDir} [missing: API only]`})`,
 );
+console.log(`Accounts and ratings: ${dbPath}`);
 
 let shuttingDown = false;
 const shutdown = (signal: string): void => {

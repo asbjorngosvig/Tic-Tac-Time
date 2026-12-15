@@ -42,6 +42,16 @@ export interface QueueClient {
   close: () => void;
 }
 
+export interface Browser {
+  token: string;
+  socket: TestSocket;
+  emit: <E extends keyof ClientToServerEvents>(
+    event: E,
+    payload: Parameters<ClientToServerEvents[E]>[0],
+  ) => Promise<Parameters<Parameters<ClientToServerEvents[E]>[1]>[0]>;
+  close: () => void;
+}
+
 export interface Harness {
   app: App;
   clock: ManualClock;
@@ -52,6 +62,26 @@ export interface Harness {
   /** Connects a socket and sends `queue:join` with `token` (fresh by default). */
   queue: (token?: string, timeControl?: TimeControlId) => Promise<QueueClient>;
   rawSocket: () => Promise<TestSocket>;
+  /** Sends one event with an ack from a throwaway socket. */
+  call: <E extends keyof ClientToServerEvents>(
+    event: E,
+    payload: Parameters<ClientToServerEvents[E]>[0],
+  ) => Promise<Parameters<Parameters<ClientToServerEvents[E]>[1]>[0]>;
+  /** A browser: a fresh (or given) token with its own open socket, which holds picked names. */
+  browser: (token?: string) => Promise<Browser>;
+  /** A browser that picked `name` (unregistered). */
+  named: (name: string) => Promise<Browser>;
+  /** A browser that picked `name` and registered it with `password`. */
+  account: (name: string, password?: string) => Promise<Browser & { password: string }>;
+  /**
+   * Queues two tokens in `timeControl`, joins the matched room (a = p1 = X), waits until both
+   * seats' accounts are looked up (`accounts` says which have one) and starts the game.
+   */
+  quickMatch: (
+    a: string,
+    b: string,
+    opts?: { timeControl?: TimeControlId; accounts?: [boolean, boolean] },
+  ) => Promise<{ roomId: string; x: TestClient; o: TestClient }>;
   /** Creates a room, joins two players, and waits until the game is running. */
   startGame: (
     timeControl?: TimeControlId,
@@ -197,9 +227,72 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     return { roomId, x, o };
   };
 
+  const call: Harness['call'] = async (event, payload) => {
+    const s = await rawSocket();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return await (s.emitWithAck as any)(event, payload);
+    } finally {
+      s.disconnect();
+    }
+  };
+
+  const browser: Harness['browser'] = async (token = randomUUID()) => {
+    const socket = await rawSocket();
+    sockets.push(socket);
+    return {
+      token,
+      socket,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      emit: (event, payload) => (socket.emitWithAck as any)(event, payload),
+      close: () => socket.disconnect(),
+    };
+  };
+
+  const named: Harness['named'] = async (name) => {
+    const b = await browser();
+    const res = await b.emit('name:set', { token: b.token, name });
+    if (!res.ok) throw new Error(`name:set ${name} failed: ${res.error}`);
+    return b;
+  };
+
+  const account: Harness['account'] = async (name, password = 'correct horse') => {
+    const b = await named(name);
+    const res = await b.emit('account:register', { token: b.token, password });
+    if (!res.ok) throw new Error(`register ${name} failed: ${res.error}`);
+    return { ...b, password };
+  };
+
+  const quickMatch: Harness['quickMatch'] = async (a, b, opts = {}) => {
+    const qa = await queue(a, opts.timeControl);
+    await qa.waitForStatus((s) => s.queued);
+    const qb = await queue(b, opts.timeControl);
+    const roomId = await qa.matched;
+    const x = await connect(roomId, a);
+    const o = await connect(roomId, b);
+    const [hasA, hasB] = opts.accounts ?? [true, true];
+    await x.waitFor(
+      (s) =>
+        s.phase === 'countdown' &&
+        (s.players.X.profile !== null) === hasA &&
+        (s.players.O.profile !== null) === hasB,
+      'countdown with profiles',
+    );
+    clock.advance(3000);
+    await x.waitFor((s) => s.phase === 'playing', 'playing');
+    qa.close();
+    qb.close();
+    return { roomId, x, o };
+  };
+
   return {
     app,
     clock,
+    call,
+    browser,
+    named,
+    account,
+    quickMatch,
     url,
     clients,
     connect,
