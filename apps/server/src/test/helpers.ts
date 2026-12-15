@@ -42,6 +42,16 @@ export interface QueueClient {
   close: () => void;
 }
 
+export interface Browser {
+  token: string;
+  socket: TestSocket;
+  emit: <E extends keyof ClientToServerEvents>(
+    event: E,
+    payload: Parameters<ClientToServerEvents[E]>[0],
+  ) => Promise<Parameters<Parameters<ClientToServerEvents[E]>[1]>[0]>;
+  close: () => void;
+}
+
 export interface Harness {
   app: App;
   clock: ManualClock;
@@ -57,8 +67,12 @@ export interface Harness {
     event: E,
     payload: Parameters<ClientToServerEvents[E]>[0],
   ) => Promise<Parameters<Parameters<ClientToServerEvents[E]>[1]>[0]>;
-  /** Claims `nickname` for a fresh token; returns the token and recovery code. */
-  account: (nickname: string) => Promise<{ token: string; recoveryCode: string }>;
+  /** A browser: a fresh (or given) token with its own open socket, which holds picked names. */
+  browser: (token?: string) => Promise<Browser>;
+  /** A browser that picked `name` (unregistered). */
+  named: (name: string) => Promise<Browser>;
+  /** A browser that picked `name` and registered it with `password`. */
+  account: (name: string, password?: string) => Promise<Browser & { password: string }>;
   /**
    * Queues two tokens in `timeControl`, joins the matched room (a = p1 = X), waits until both
    * seats' accounts are looked up (`accounts` says which have one) and starts the game.
@@ -223,11 +237,30 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     }
   };
 
-  const account: Harness['account'] = async (nickname) => {
-    const token = randomUUID();
-    const res = await call('account:claim', { token, nickname });
-    if (!res.ok) throw new Error(`claim failed: ${res.error}`);
-    return { token, recoveryCode: res.recoveryCode };
+  const browser: Harness['browser'] = async (token = randomUUID()) => {
+    const socket = await rawSocket();
+    sockets.push(socket);
+    return {
+      token,
+      socket,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      emit: (event, payload) => (socket.emitWithAck as any)(event, payload),
+      close: () => socket.disconnect(),
+    };
+  };
+
+  const named: Harness['named'] = async (name) => {
+    const b = await browser();
+    const res = await b.emit('name:set', { token: b.token, name });
+    if (!res.ok) throw new Error(`name:set ${name} failed: ${res.error}`);
+    return b;
+  };
+
+  const account: Harness['account'] = async (name, password = 'correct horse') => {
+    const b = await named(name);
+    const res = await b.emit('account:register', { token: b.token, password });
+    if (!res.ok) throw new Error(`register ${name} failed: ${res.error}`);
+    return { ...b, password };
   };
 
   const quickMatch: Harness['quickMatch'] = async (a, b, opts = {}) => {
@@ -256,6 +289,8 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     app,
     clock,
     call,
+    browser,
+    named,
     account,
     quickMatch,
     url,

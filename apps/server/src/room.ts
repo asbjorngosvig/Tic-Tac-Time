@@ -56,11 +56,12 @@ interface SeatState {
 
 const SEATS: readonly Seat[] = ['p1', 'p2'];
 
-/** A seated player's account, as looked up when they join (server-side only). */
+/** A seated player's name and account, as looked up when they join (server-side only). */
 export interface SeatProfile {
-  accountId: number;
+  /** null = an unregistered name (no rating, never rated). */
+  accountId: number | null;
   nickname: string;
-  /** Rating and deviation in the room's time control. */
+  /** Rating and deviation in the room's time control (unused when unregistered). */
   rating: number;
   rd: number;
 }
@@ -207,6 +208,11 @@ export class Room {
     return SEATS.some((s) => this.seats[s]?.token === token);
   }
 
+  /** The seat `token` holds, if any. */
+  seatOf(token: string): Seat | null {
+    return SEATS.find((s) => this.seats[s]?.token === token) ?? null;
+  }
+
   tokenOf(seat: Seat): string | null {
     return this.seats[seat]?.token ?? null;
   }
@@ -222,7 +228,12 @@ export class Room {
   /** Rated = a quick-match room with two different accounts seated. */
   private wouldBeRated(): boolean {
     const { p1, p2 } = this.profiles;
-    return this.matched && p1 !== null && p2 !== null && p1.accountId !== p2.accountId;
+    return (
+      this.matched &&
+      p1?.accountId != null &&
+      p2?.accountId != null &&
+      p1.accountId !== p2.accountId
+    );
   }
 
   /** Shows the recorded rating change for game `gameNumber`, if it's still the latest game. */
@@ -405,10 +416,12 @@ export class Room {
       const seat = seatOf(mark);
       const p = this.game?.players[mark];
       const prof = this.profiles[seat];
+      const registered = prof?.accountId != null;
       const profile: PlayerProfileView | null = prof && {
-        nickname: prof.nickname,
-        rating: Math.round(prof.rating),
-        provisional: isProvisional(prof.rd),
+        name: prof.nickname,
+        registered,
+        rating: registered ? Math.round(prof.rating) : null,
+        provisional: registered && isProvisional(prof.rd),
       };
       return {
         seat,

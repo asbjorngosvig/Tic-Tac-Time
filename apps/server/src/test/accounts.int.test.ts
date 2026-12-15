@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { RENAME_COOLDOWN_MS } from '@ttt/shared';
+import { LOGIN_WINDOW_MS, NAME_GRACE_MS } from '@ttt/shared';
 import { sha256 } from '../players.js';
 import { createHarness, type Harness } from './helpers.js';
 
@@ -14,124 +14,255 @@ afterEach(async () => {
   await h.close();
 });
 
-describe('accounts', () => {
-  it('claims a nickname and returns it for the same token only', async () => {
-    const token = randomUUID();
-    expect(await h.call('account:get', { token })).toEqual({ ok: true, account: null });
-    const res = await h.call('account:claim', { token, nickname: 'Alice' });
-    expect(res).toMatchObject({
+describe('picking a name', () => {
+  it('gives a browser a name with no account, and says hello with it again', async () => {
+    const a = await h.browser();
+    expect(await a.emit('session:hello', { token: a.token })).toEqual({
       ok: true,
-      account: { nickname: 'Alice', renameAvailableAt: null },
+      session: null,
+      nameError: null,
     });
-    if (!res.ok) throw new Error();
-    expect(res.recoveryCode).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/);
-    expect(await h.call('account:get', { token })).toMatchObject({
+    expect(await a.emit('name:set', { token: a.token, name: 'Alice' })).toEqual({
       ok: true,
-      account: { nickname: 'Alice' },
+      session: { name: 'Alice', registered: false },
     });
-    expect(await h.call('account:get', { token: randomUUID() })).toEqual({
-      ok: true,
-      account: null,
+    // A second tab of the same browser (same token) keeps it.
+    const tab = await h.browser(a.token);
+    expect(await tab.emit('session:hello', { token: a.token, name: 'Alice' })).toMatchObject({
+      session: { name: 'Alice', registered: false },
+    });
+    // Nothing is stored for an unregistered name.
+    expect(await h.app.store.accountByNickname('Alice')).toBeNull();
+  });
+
+  it('applies the name rules', async () => {
+    const a = await h.browser();
+    const set = (name: string) => a.emit('name:set', { token: a.token, name });
+    expect(await set('ab')).toEqual({ ok: false, error: 'NICKNAME_INVALID' });
+    expect(await set('no spaces')).toEqual({ ok: false, error: 'NICKNAME_INVALID' });
+    expect(await set('Admin')).toEqual({ ok: false, error: 'NICKNAME_UNAVAILABLE' });
+  });
+
+  it('refuses a name another connected player is using, in any case', async () => {
+    await h.named('Alice');
+    const b = await h.browser();
+    expect(await b.emit('name:set', { token: b.token, name: 'aLiCe' })).toEqual({
+      ok: false,
+      error: 'NAME_IN_USE',
     });
   });
 
-  it('stores only a hash of the session token', async () => {
-    const { token } = await h.account('Alice');
-    expect(await h.app.store.accountByTokenHash(token)).toBeNull();
-    expect((await h.app.store.accountByTokenHash(sha256(token)))?.nickname).toBe('Alice');
-  });
-
-  it('rejects invalid, unavailable, taken and second nicknames', async () => {
-    const token = randomUUID();
-    const claim = (nickname: string, t = token) => h.call('account:claim', { token: t, nickname });
-    expect(await claim('ab')).toEqual({ ok: false, error: 'NICKNAME_INVALID' });
-    expect(await claim('no spaces')).toEqual({ ok: false, error: 'NICKNAME_INVALID' });
-    expect(await claim('Admin')).toEqual({ ok: false, error: 'NICKNAME_UNAVAILABLE' });
-    expect((await claim('Alice')).ok).toBe(true);
-    expect(await claim('aLICE', randomUUID())).toEqual({ ok: false, error: 'NICKNAME_TAKEN' });
-    expect(await claim('Another')).toEqual({ ok: false, error: 'HAS_ACCOUNT' });
-  });
-
-  it('renames once per cooldown and frees the old name', async () => {
-    const { token } = await h.account('Alice');
-    const other = await h.account('Bob');
-    const rename = (nickname: string, t = token) =>
-      h.call('account:rename', { token: t, nickname });
-    expect(await rename('Bob')).toEqual({ ok: false, error: 'NICKNAME_TAKEN' });
-    const res = await rename('Alicia');
-    expect(res).toMatchObject({ ok: true, account: { nickname: 'Alicia' } });
-    if (!res.ok || !res.account) throw new Error();
-    expect(res.account.renameAvailableAt).toBe(h.clock.now() + RENAME_COOLDOWN_MS);
-    expect(await rename('Alison')).toEqual({ ok: false, error: 'RENAME_TOO_SOON' });
-    // The old name is free again.
-    expect((await rename('Alice', other.token)).ok).toBe(true);
-    h.clock.advance(RENAME_COOLDOWN_MS);
-    expect(await rename('Alison')).toMatchObject({ ok: true, account: { nickname: 'Alison' } });
-    expect(await rename('Carol', randomUUID())).toEqual({ ok: false, error: 'NO_ACCOUNT' });
-  });
-
-  it('recovers an account on a second token; both tokens keep working', async () => {
-    const { token, recoveryCode } = await h.account('Alice');
-    const second = randomUUID();
-    // Codes are accepted in any case, with or without dashes.
-    const code = recoveryCode.toLowerCase().replace(/-/g, ' ');
-    expect(await h.call('account:recover', { token: second, code })).toMatchObject({
-      ok: true,
-      account: { nickname: 'Alice' },
+  it('keeps a name for the grace period after its last connection closes, then frees it', async () => {
+    const a = await h.named('Alice');
+    a.close();
+    const b = await h.browser();
+    await new Promise((r) => setTimeout(r, 50)); // let the disconnect arrive
+    expect(await b.emit('name:set', { token: b.token, name: 'Alice' })).toMatchObject({
+      error: 'NAME_IN_USE',
     });
-    for (const t of [token, second]) {
-      expect(await h.call('account:get', { token: t })).toMatchObject({
-        account: { nickname: 'Alice' },
+    // The owner comes back within the grace period (e.g. a refresh): still theirs.
+    const back = await h.browser(a.token);
+    expect(await back.emit('session:hello', { token: a.token, name: 'Alice' })).toMatchObject({
+      session: { name: 'Alice' },
+    });
+    back.close();
+    await new Promise((r) => setTimeout(r, 50));
+    h.clock.advance(NAME_GRACE_MS);
+    expect(await b.emit('name:set', { token: b.token, name: 'Alice' })).toMatchObject({
+      ok: true,
+    });
+    // The old owner's remembered name is gone now.
+    const again = await h.browser(a.token);
+    expect(await again.emit('session:hello', { token: a.token, name: 'Alice' })).toEqual({
+      ok: true,
+      session: null,
+      nameError: 'NAME_IN_USE',
+    });
+  });
+
+  it('frees the old name when a browser picks a new one', async () => {
+    const a = await h.named('Alice');
+    await a.emit('name:set', { token: a.token, name: 'Alicia' });
+    const b = await h.browser();
+    expect((await b.emit('name:set', { token: b.token, name: 'Alice' })).ok).toBe(true);
+  });
+});
+
+describe('registering', () => {
+  it('adds a password to the picked name, storing only hashes', async () => {
+    const a = await h.named('Alice');
+    expect(await a.emit('account:register', { token: a.token, password: 'short' })).toEqual({
+      ok: false,
+      error: 'PASSWORD_TOO_SHORT',
+    });
+    expect(
+      await a.emit('account:register', { token: a.token, password: 'hunter2hunter2' }),
+    ).toEqual({ ok: true, session: { name: 'Alice', registered: true } });
+    const acct = (await h.app.store.accountByNickname('alice'))!;
+    expect(await h.app.store.accountByTokenHash(a.token)).toBeNull();
+    expect((await h.app.store.accountByTokenHash(sha256(a.token)))?.id).toBe(acct.id);
+    const stored = (await h.app.store.password(acct.id))!;
+    expect(stored.hash).not.toContain('hunter2');
+    expect(stored.salt).toMatch(/^[0-9a-f]{32}$/);
+    expect(
+      await a.emit('account:register', { token: a.token, password: 'hunter2hunter2' }),
+    ).toEqual({ ok: false, error: 'ALREADY_REGISTERED' });
+  });
+
+  it('needs a picked name first', async () => {
+    const a = await h.browser();
+    expect(await a.emit('account:register', { token: a.token, password: 'longenough' })).toEqual({
+      ok: false,
+      error: 'NO_NAME',
+    });
+  });
+
+  it('reserves a registered name for good: picking it asks for the password', async () => {
+    const a = await h.account('Alice');
+    a.close();
+    h.clock.advance(NAME_GRACE_MS * 10);
+    const b = await h.browser();
+    expect(await b.emit('name:set', { token: b.token, name: 'ALICE' })).toEqual({
+      ok: false,
+      error: 'NAME_REGISTERED',
+    });
+  });
+
+  it('gives salted hashes: the same password hashes differently for two accounts', async () => {
+    await h.account('Alice', 'same password');
+    await h.account('Bobby', 'same password');
+    const a = (await h.app.store.accountByNickname('Alice'))!;
+    const b = (await h.app.store.accountByNickname('Bobby'))!;
+    expect((await h.app.store.password(a.id))!.hash).not.toBe(
+      (await h.app.store.password(b.id))!.hash,
+    );
+  });
+});
+
+describe('logging in and out', () => {
+  it('logs a new browser in with the right password; both browsers stay logged in', async () => {
+    const a = await h.account('Alice', 'right password');
+    const b = await h.browser();
+    expect(
+      await b.emit('account:login', { token: b.token, name: 'alice', password: 'wrong one' }),
+    ).toEqual({ ok: false, error: 'BAD_LOGIN' });
+    expect(
+      await b.emit('account:login', { token: b.token, name: 'alice', password: 'right password' }),
+    ).toEqual({ ok: true, session: { name: 'Alice', registered: true } });
+    for (const t of [a.token, b.token]) {
+      expect(await b.emit('session:hello', { token: t })).toMatchObject({
+        session: { name: 'Alice', registered: true },
       });
     }
   });
 
-  it('rejects wrong codes, and a new code replaces the old one', async () => {
-    const { token, recoveryCode } = await h.account('Alice');
-    const t2 = randomUUID();
-    expect(await h.call('account:recover', { token: t2, code: 'nope' })).toEqual({
-      ok: false,
-      error: 'BAD_RECOVERY_CODE',
-    });
-    expect(await h.call('account:recover', { token: t2, code: 'AAAA-AAAA-AAAA-AAAA' })).toEqual({
-      ok: false,
-      error: 'BAD_RECOVERY_CODE',
-    });
-
-    const fresh = await h.call('account:newRecoveryCode', { token });
-    if (!fresh.ok) throw new Error(fresh.error);
-    expect(fresh.recoveryCode).not.toBe(recoveryCode);
-    expect(await h.call('account:recover', { token: t2, code: recoveryCode })).toEqual({
-      ok: false,
-      error: 'BAD_RECOVERY_CODE',
-    });
-    expect((await h.call('account:recover', { token: t2, code: fresh.recoveryCode })).ok).toBe(
-      true,
-    );
-    expect(await h.call('account:newRecoveryCode', { token: randomUUID() })).toEqual({
-      ok: false,
-      error: 'NO_ACCOUNT',
-    });
+  it('answers an unknown name like a wrong password', async () => {
+    const b = await h.browser();
+    expect(
+      await b.emit('account:login', { token: b.token, name: 'Nobody', password: 'whatever1' }),
+    ).toEqual({ ok: false, error: 'BAD_LOGIN' });
   });
 
-  it('switches a token that already has an account over to the recovered one', async () => {
-    const alice = await h.account('Alice');
-    const bob = await h.account('Bob');
-    await h.call('account:recover', { token: bob.token, code: alice.recoveryCode });
-    expect(await h.call('account:get', { token: bob.token })).toMatchObject({
-      account: { nickname: 'Alice' },
+  it('rate-limits failed attempts per name and per connection', async () => {
+    await h.account('Alice', 'right password');
+    const b = await h.browser();
+    const login = (name: string, password: string, who = b) =>
+      who.emit('account:login', { token: who.token, name, password });
+    for (let i = 0; i < 5; i++) {
+      expect(await login('Alice', `wrong ${i}`)).toMatchObject({ error: 'BAD_LOGIN' });
+    }
+    // Even the right password is refused while limited.
+    expect(await login('Alice', 'right password')).toEqual({ ok: false, error: 'RATE_LIMITED' });
+    // Per name: another connection is limited for Alice too.
+    const c = await h.browser();
+    expect(await login('Alice', 'right password', c)).toEqual({
+      ok: false,
+      error: 'RATE_LIMITED',
     });
-    // Bob's account still exists and can be recovered with its own code.
-    const t = randomUUID();
-    expect(await h.call('account:recover', { token: t, code: bob.recoveryCode })).toMatchObject({
-      account: { nickname: 'Bob' },
-    });
+    // Per connection: b can't try other names either.
+    await h.account('Bobby', 'bob password');
+    expect(await login('Bobby', 'bob password')).toEqual({ ok: false, error: 'RATE_LIMITED' });
+    h.clock.advance(LOGIN_WINDOW_MS);
+    expect(await login('Alice', 'right password')).toMatchObject({ ok: true });
   });
 
-  it('serves public profiles by nickname, case-insensitively', async () => {
+  it('logs out: the browser is back to no name, and the account is untouched', async () => {
+    const a = await h.account('Alice');
+    expect(await a.emit('account:logout', { token: a.token })).toEqual({
+      ok: true,
+      session: null,
+    });
+    expect(await a.emit('session:hello', { token: a.token, name: 'Alice' })).toEqual({
+      ok: true,
+      session: null,
+      nameError: 'NAME_REGISTERED',
+    });
+    expect(
+      await a.emit('account:login', { token: a.token, name: 'Alice', password: a.password }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('logs out by picking another name', async () => {
+    const a = await h.account('Alice');
+    expect(await a.emit('name:set', { token: a.token, name: 'Guest42' })).toEqual({
+      ok: true,
+      session: { name: 'Guest42', registered: false },
+    });
+    expect(await a.emit('session:hello', { token: a.token })).toMatchObject({
+      session: { name: 'Guest42', registered: false },
+    });
+  });
+});
+
+describe('changing the password', () => {
+  it('needs the old password, then logs other browsers out', async () => {
+    const a = await h.account('Alice', 'old password');
+    const other = await h.browser();
+    await other.emit('account:login', {
+      token: other.token,
+      name: 'Alice',
+      password: 'old password',
+    });
+    const change = (oldPassword: string, newPassword: string) =>
+      a.emit('account:changePassword', { token: a.token, oldPassword, newPassword });
+    expect(await change('not it at all', 'new password')).toEqual({
+      ok: false,
+      error: 'BAD_LOGIN',
+    });
+    expect(await change('old password', 'short')).toEqual({
+      ok: false,
+      error: 'PASSWORD_TOO_SHORT',
+    });
+    expect(await change('old password', 'new password')).toEqual({ ok: true });
+    expect(await a.emit('session:hello', { token: a.token })).toMatchObject({
+      session: { name: 'Alice', registered: true },
+    });
+    expect(await other.emit('session:hello', { token: other.token })).toMatchObject({
+      session: null,
+    });
+    const login = (password: string) =>
+      other.emit('account:login', { token: other.token, name: 'Alice', password });
+    expect(await login('old password')).toMatchObject({ error: 'BAD_LOGIN' });
+    expect(await login('new password')).toMatchObject({ ok: true });
+  });
+
+  it('is only for registered names', async () => {
+    const a = await h.named('Alice');
+    expect(
+      await a.emit('account:changePassword', {
+        token: a.token,
+        oldPassword: 'whatever1',
+        newPassword: 'whatever2',
+      }),
+    ).toEqual({ ok: false, error: 'NOT_REGISTERED' });
+  });
+});
+
+describe('profiles and payloads', () => {
+  it('serves public profiles for registered names only', async () => {
     await h.account('Alice');
-    const res = await h.call('profile:get', { nickname: 'ALICE' });
-    expect(res).toMatchObject({
+    await h.named('Drifter');
+    expect(await h.call('profile:get', { nickname: 'ALICE' })).toMatchObject({
       ok: true,
       profile: {
         nickname: 'Alice',
@@ -139,24 +270,38 @@ describe('accounts', () => {
         recent: [],
       },
     });
-    expect(await h.call('profile:get', { nickname: 'nobody' })).toEqual({
+    expect(await h.call('profile:get', { nickname: 'Drifter' })).toEqual({
       ok: false,
       error: 'PLAYER_NOT_FOUND',
     });
+  });
+
+  it('has no recovery-code events left', async () => {
+    const s = await h.browser();
+    for (const event of ['account:recover', 'account:newRecoveryCode', 'account:claim']) {
+      const reply = await Promise.race([
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (s.socket.emitWithAck as any)(event, { token: s.token, code: 'ABCD-EFGH-JKMN-PQRS' }),
+        new Promise((r) => setTimeout(() => r('no handler'), 150)),
+      ]);
+      expect(reply).toBe('no handler');
+    }
   });
 
   it('answers malformed payloads with INVALID_PAYLOAD', async () => {
     const token = randomUUID();
     type Event = Parameters<Harness['call']>[0];
     const cases: [Event, unknown][] = [
-      ['account:get', {}],
-      ['account:get', { token: 'short' }],
-      ['account:claim', { token }],
-      ['account:claim', { token, nickname: 42 }],
-      ['account:claim', { token, nickname: 'Alice', extra: 1 }],
-      ['account:rename', { token, nickname: 'x'.repeat(65) }],
-      ['account:recover', { token, code: '' }],
-      ['account:newRecoveryCode', null],
+      ['session:hello', {}],
+      ['session:hello', { token: 'short' }],
+      ['name:set', { token }],
+      ['name:set', { token, name: 42 }],
+      ['name:set', { token, name: 'Alice', extra: 1 }],
+      ['account:register', { token, password: '' }],
+      ['account:register', { token, password: 'x'.repeat(129) }],
+      ['account:login', { token, name: 'Alice' }],
+      ['account:logout', null],
+      ['account:changePassword', { token, oldPassword: 'abcdefgh' }],
       ['profile:get', { nickname: '' }],
       ['leaderboard:get', { timeControl: 'blitz' }],
       ['leaderboard:get', { timeControl: 'standard', limit: 0 }],

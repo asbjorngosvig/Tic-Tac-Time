@@ -1,10 +1,16 @@
-/** Nickname and recovery-code rules, shared so the client can validate as the user types. */
+/** Name and password rules, shared so the client can validate as the user types. */
 
 export const NICKNAME_MIN = 3;
 export const NICKNAME_MAX = 16;
 export const NICKNAME_RE = /^[A-Za-z0-9_-]{3,16}$/;
-/** A nickname can be changed once per this period (claiming it doesn't count). */
-export const RENAME_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+/** Passwords for registered names. */
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+/** An unregistered name stays held this long after its last connection closes. */
+export const NAME_GRACE_MS = 5 * 60_000;
+/** Failed password attempts allowed per name and per connection within LOGIN_WINDOW_MS. */
+export const LOGIN_MAX_FAILURES = 5;
+export const LOGIN_WINDOW_MS = 60_000;
 
 export type NicknameProblem = 'length' | 'chars' | 'unavailable';
 
@@ -62,23 +68,3 @@ export const NICKNAME_PROBLEM_TEXT: Record<NicknameProblem, string> = {
   chars: 'Use only letters, digits, _ and -.',
   unavailable: "That name isn't available. Pick another one.",
 };
-
-/**
- * Recovery codes: 16 characters in 4 groups ("K7QD-2MXH-9PRA-WTCE"), from an alphabet without
- * look-alikes (no 0/O, 1/I/L, U). 30^16 ≈ 2^78 possibilities, so guessing is hopeless.
- */
-export const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
-export const RECOVERY_LENGTH = 16;
-
-/** Uppercases and strips spaces/dashes; returns null if it can't be a recovery code. */
-export function normalizeRecoveryCode(input: string): string | null {
-  const s = input.toUpperCase().replace(/[\s-]/g, '');
-  if (s.length !== RECOVERY_LENGTH) return null;
-  for (const ch of s) if (!RECOVERY_ALPHABET.includes(ch)) return null;
-  return s;
-}
-
-/** "K7QDMXH9..." → "K7QD-2MXH-9PRA-WTCE". */
-export function formatRecoveryCode(normalized: string): string {
-  return normalized.match(/.{1,4}/g)?.join('-') ?? normalized;
-}

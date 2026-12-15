@@ -49,8 +49,8 @@ describe('rated games', () => {
     expect(x.last()).toMatchObject({
       rated: true,
       players: {
-        X: { profile: { nickname: 'Alice', rating: 1500, provisional: true } },
-        O: { profile: { nickname: 'Bob', rating: 1500, provisional: true } },
+        X: { profile: { name: 'Alice', registered: true, rating: 1500, provisional: true } },
+        O: { profile: { name: 'Bob', registered: true, rating: 1500, provisional: true } },
       },
     });
 
@@ -98,7 +98,7 @@ describe('rated games', () => {
     h.clock.advance(3000);
     const g2 = await x.waitFor((s) => s.phase === 'playing' && s.gameNumber === 2);
     expect(g2.ratingChange).toBeNull();
-    expect(g2.players.X.profile?.nickname).toBe('Bob');
+    expect(g2.players.X.profile?.name).toBe('Bob');
     h.clock.advance(10_000);
     const end = await x.waitFor((s) => s.gameNumber === 2 && recorded(s), 'game 2 recorded');
     expect(end.result).toMatchObject({ winner: 'O', reason: 'timeout' });
@@ -148,7 +148,7 @@ describe('rated games', () => {
     const { x, o } = await h.quickMatch(a.token, randomUUID(), { accounts: [true, false] });
     expect(x.last()).toMatchObject({
       rated: false,
-      players: { X: { profile: { nickname: 'Alice' } }, O: { profile: null } },
+      players: { X: { profile: { name: 'Alice' } }, O: { profile: null } },
     });
     await xWinsByLine(x, o);
     await h.app.players.settled();
@@ -156,10 +156,42 @@ describe('rated games', () => {
     expect((await profile('Alice')).ratings.standard).toBeNull();
   });
 
+  it('leaves a quick match unrated when one player has only picked a name', async () => {
+    const a = await h.account('Alice');
+    const guest = await h.named('Drifter');
+    const { x, o } = await h.quickMatch(a.token, guest.token);
+    expect(x.last()).toMatchObject({
+      rated: false,
+      players: {
+        X: { profile: { name: 'Alice', registered: true, rating: 1500 } },
+        O: { profile: { name: 'Drifter', registered: false, rating: null, provisional: false } },
+      },
+    });
+    await xWinsByLine(x, o);
+    await h.app.players.settled();
+    expect(x.last().ratingChange).toBeNull();
+    expect((await profile('Alice')).ratings.standard).toBeNull();
+  });
+
+  it('shows a name change on the clock face, and a later rematch is rated once both register', async () => {
+    const a = await h.account('Alice');
+    const guest = await h.named('Drifter');
+    const { x, o } = await h.quickMatch(a.token, guest.token);
+    await x.emit('game:resign', {});
+    await guest.emit('account:register', { token: guest.token, password: 'guest password' });
+    await x.waitFor((s) => s.players.O.profile?.registered === true, 'registered on face');
+    expect(x.last().ratingChange).toBeNull();
+    await x.emit('rematch:request', {});
+    await o.emit('rematch:request', {});
+    const cd = await x.waitFor((s) => s.phase === 'countdown');
+    expect(cd.rated).toBe(true);
+  });
+
   it("doesn't rate one account playing itself from two devices", async () => {
     const a = await h.account('Alice');
     const second = randomUUID();
-    await h.call('account:recover', { token: second, code: a.recoveryCode });
+    const other = await h.browser(second);
+    await other.emit('account:login', { token: second, name: 'Alice', password: a.password });
     const { x, o } = await h.quickMatch(a.token, second);
     expect(x.last().rated).toBe(false);
     await xWinsByLine(x, o);
@@ -171,9 +203,9 @@ describe('rated games', () => {
 describe('leaderboards', () => {
   async function seed(nickname: string, rating: number, rd: number): Promise<string> {
     const { token } = await h.account(nickname);
-    const { accountId } = (await h.app.players.identify(token, 'standard'))!;
+    const accountId = (await h.app.players.identify(token, 'standard'))!.accountId as number;
     const dummy = await h.account(`${nickname}_opp`);
-    const opp = (await h.app.players.identify(dummy.token, 'standard'))!.accountId;
+    const opp = (await h.app.players.identify(dummy.token, 'standard'))!.accountId as number;
     await h.app.store.saveRatedGame({
       timeControl: 'standard',
       roomId: 'seed01',

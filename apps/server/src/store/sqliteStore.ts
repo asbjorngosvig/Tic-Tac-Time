@@ -55,6 +55,57 @@ const MIGRATIONS: string[] = [
   CREATE INDEX games_winner ON games(winner_id, ended_at DESC);
   CREATE INDEX games_loser ON games(loser_id, ended_at DESC);
   `,
+  // v2: accounts are registered names with a password; recovery codes and renames are gone.
+  // Nothing was deployed with v1, so its tables are dropped rather than converted.
+  `
+  DROP TABLE games;
+  DROP TABLE ratings;
+  DROP TABLE account_tokens;
+  DROP TABLE accounts;
+  CREATE TABLE accounts (
+    id            INTEGER PRIMARY KEY,
+    nickname      TEXT NOT NULL,
+    nickname_key  TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    password_salt TEXT NOT NULL,
+    created_at    INTEGER NOT NULL
+  );
+  CREATE TABLE account_tokens (
+    token_hash TEXT PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX account_tokens_account ON account_tokens(account_id);
+  CREATE TABLE ratings (
+    account_id   INTEGER NOT NULL REFERENCES accounts(id),
+    time_control TEXT NOT NULL,
+    rating       REAL NOT NULL,
+    rd           REAL NOT NULL,
+    vol          REAL NOT NULL,
+    games        INTEGER NOT NULL,
+    wins         INTEGER NOT NULL,
+    losses       INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (account_id, time_control)
+  );
+  CREATE INDEX ratings_board ON ratings(time_control, rating DESC);
+  CREATE TABLE games (
+    id            INTEGER PRIMARY KEY,
+    time_control  TEXT NOT NULL,
+    room_id       TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    started_at    INTEGER NOT NULL,
+    ended_at      INTEGER NOT NULL,
+    winner_id     INTEGER NOT NULL REFERENCES accounts(id),
+    loser_id      INTEGER NOT NULL REFERENCES accounts(id),
+    winner_before TEXT NOT NULL,
+    winner_after  TEXT NOT NULL,
+    loser_before  TEXT NOT NULL,
+    loser_after   TEXT NOT NULL
+  );
+  CREATE INDEX games_winner ON games(winner_id, ended_at DESC);
+  CREATE INDEX games_loser ON games(loser_id, ended_at DESC);
+  `,
 ];
 
 // Loaded with require() when first used, not with a static import: a bundler would hoist a static
@@ -76,7 +127,6 @@ const toAccount = (r: Row): AccountRow => ({
   id: Number(r.id),
   nickname: String(r.nickname),
   createdAt: Number(r.created_at),
-  renamedAt: r.renamed_at === null ? null : Number(r.renamed_at),
 });
 
 const toRating = (r: Row): RatingRow => ({
@@ -133,13 +183,14 @@ export function openSqliteStore(path: string): Store {
     ),
     accountByKey: q('SELECT * FROM accounts WHERE nickname_key = ?'),
     accountById: q('SELECT * FROM accounts WHERE id = ?'),
-    accountByRecovery: q('SELECT * FROM accounts WHERE recovery_hash = ?'),
     insertAccount: q(
-      `INSERT INTO accounts (nickname, nickname_key, recovery_hash, created_at)
-       VALUES (?, ?, ?, ?)`,
+      `INSERT INTO accounts (nickname, nickname_key, password_hash, password_salt, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
     ),
-    rename: q('UPDATE accounts SET nickname = ?, nickname_key = ?, renamed_at = ? WHERE id = ?'),
-    setRecovery: q('UPDATE accounts SET recovery_hash = ? WHERE id = ?'),
+    password: q('SELECT password_hash, password_salt FROM accounts WHERE id = ?'),
+    setPassword: q('UPDATE accounts SET password_hash = ?, password_salt = ? WHERE id = ?'),
+    unlinkToken: q('DELETE FROM account_tokens WHERE token_hash = ?'),
+    unlinkOthers: q('DELETE FROM account_tokens WHERE account_id = ? AND token_hash <> ?'),
     linkToken: q(
       `INSERT INTO account_tokens (token_hash, account_id, created_at) VALUES (?, ?, ?)
        ON CONFLICT(token_hash) DO UPDATE SET account_id = excluded.account_id,
@@ -206,14 +257,16 @@ export function openSqliteStore(path: string): Store {
       const r = s.accountById.get(id);
       return r ? toAccount(r) : null;
     },
-    accountByRecoveryHash: async (h) => {
-      const r = s.accountByRecovery.get(h);
-      return r ? toAccount(r) : null;
-    },
-    createAccount: async ({ nickname, tokenHash, recoveryHash, now }) => {
+    createAccount: async ({ nickname, tokenHash, password, now }) => {
       try {
         return transaction(() => {
-          const res = s.insertAccount.run(nickname, nicknameKey(nickname), recoveryHash, now);
+          const res = s.insertAccount.run(
+            nickname,
+            nicknameKey(nickname),
+            password.hash,
+            password.salt,
+            now,
+          );
           const id = Number(res.lastInsertRowid);
           s.linkToken.run(tokenHash, id, now);
           return toAccount(s.accountById.get(id) as Row);
@@ -223,20 +276,21 @@ export function openSqliteStore(path: string): Store {
         throw err;
       }
     },
-    renameAccount: async (id, nickname, now) => {
-      try {
-        s.rename.run(nickname, nicknameKey(nickname), now, id);
-        return true;
-      } catch (err) {
-        if (isUniqueViolation(err)) return false;
-        throw err;
-      }
+    password: async (id) => {
+      const r = s.password.get(id);
+      return r ? { hash: String(r.password_hash), salt: String(r.password_salt) } : null;
     },
-    setRecoveryHash: async (id, h) => {
-      s.setRecovery.run(h, id);
+    setPassword: async (id, { hash, salt }) => {
+      s.setPassword.run(hash, salt, id);
     },
     linkToken: async (accountId, tokenHash, now) => {
       s.linkToken.run(tokenHash, accountId, now);
+    },
+    unlinkToken: async (tokenHash) => {
+      s.unlinkToken.run(tokenHash);
+    },
+    unlinkOtherTokens: async (accountId, keep) => {
+      s.unlinkOthers.run(accountId, keep);
     },
     rating: async (accountId, tc) => {
       const r = s.rating.get(accountId, tc);

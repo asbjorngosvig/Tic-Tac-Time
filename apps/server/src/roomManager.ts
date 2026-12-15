@@ -46,6 +46,11 @@ export class RoomManager {
     return undefined;
   }
 
+  /** Rooms where `token` holds a seat. */
+  roomsWith(token: string): Room[] {
+    return [...this.rooms.values()].filter((r) => r.holdsSeat(token));
+  }
+
   get size(): number {
     return this.rooms.size;
   }

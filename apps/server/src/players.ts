@@ -1,19 +1,19 @@
-import { createHash, randomInt } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import {
   GLICKO2_DEFAULT,
   PROVISIONAL_RD,
-  RECOVERY_ALPHABET,
-  RECOVERY_LENGTH,
-  RENAME_COOLDOWN_MS,
+  PASSWORD_MIN,
   TIME_CONTROL_IDS,
-  formatRecoveryCode,
   isProvisional,
+  nicknameKey,
   nicknameProblem,
-  normalizeRecoveryCode,
   other,
   rateGame,
-  type AccountView,
   type Ack,
+  type HelloAck,
+  type SessionAck,
+  type SessionView,
   type Glicko2Rating,
   type LeaderboardEntry,
   type LeaderboardPage,
@@ -25,20 +25,44 @@ import {
 } from '@ttt/shared';
 import type { Clock } from './clock.js';
 import type { EndedGame, Room, SeatProfile } from './room.js';
-import type { AccountRow, BoardRow, RatingRow, Store } from './store/store.js';
+import { FailureLimiter, NameRegistry } from './names.js';
+import type { AccountRow, BoardRow, PasswordHash, RatingRow, Store } from './store/store.js';
 
 export const RECENT_GAMES = 20;
 export const DEFAULT_LEADERBOARD_LIMIT = 25;
 export const PROVISIONAL_LIST_LIMIT = 20;
 
-/** SHA-256 hex. Fine for session tokens and recovery codes: both are long random values. */
+/** SHA-256 hex. Fine for session tokens: they are long random values (unlike passwords). */
 export const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
 
-export function generateRecoveryCode(): string {
-  let s = '';
-  for (let i = 0; i < RECOVERY_LENGTH; i++)
-    s += RECOVERY_ALPHABET[randomInt(RECOVERY_ALPHABET.length)];
-  return formatRecoveryCode(s);
+const scryptAsync = promisify(scrypt) as (
+  password: string,
+  salt: Buffer,
+  keylen: number,
+) => Promise<Buffer>;
+const KEY_LEN = 64;
+
+/** scrypt with a fresh random salt per password. */
+export async function hashPassword(password: string): Promise<PasswordHash> {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(password, salt, KEY_LEN);
+  return { hash: hash.toString('hex'), salt: salt.toString('hex') };
+}
+
+// Unknown names still cost one scrypt, so response time doesn't reveal which names exist.
+const DUMMY_SALT = randomBytes(16);
+
+export async function verifyPassword(
+  password: string,
+  stored: PasswordHash | null,
+): Promise<boolean> {
+  if (!stored) {
+    await scryptAsync(password, DUMMY_SALT, KEY_LEN);
+    return false;
+  }
+  const expected = Buffer.from(stored.hash, 'hex');
+  const actual = await scryptAsync(password, Buffer.from(stored.salt, 'hex'), KEY_LEN);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
 const ratingView = (r: RatingRow): RatingView => ({
@@ -57,106 +81,158 @@ const entry = (r: BoardRow, rank: number | null): LeaderboardEntry => ({
 });
 
 /**
- * Accounts (nickname + linked session tokens + recovery code), profiles, leaderboards, and the
- * rating of finished quick-match games. Transport-agnostic: the socket layer calls these.
+ * Names (picked freely, held while in use), registered accounts (name + password + linked session
+ * tokens), profiles, leaderboards, and the rating of finished quick-match games.
+ * Transport-agnostic: the socket layer calls these, passing the socket id as `member`.
  */
 export class PlayerService {
   /** Rated games are recorded one at a time, so two results never read the same "before". */
   private recording: Promise<void> = Promise.resolve();
 
+  private readonly names: NameRegistry;
+  private readonly failures: FailureLimiter;
+
   constructor(
     private readonly store: Store,
     private readonly clock: Clock,
-  ) {}
-
-  // -------------------------------------------------------------------------
-  // Accounts
-  // -------------------------------------------------------------------------
-
-  private accountView(a: AccountRow): AccountView {
-    const next = a.renamedAt === null ? null : a.renamedAt + RENAME_COOLDOWN_MS;
-    return {
-      nickname: a.nickname,
-      createdAt: a.createdAt,
-      renameAvailableAt: next !== null && next > this.clock.now() ? next : null,
-    };
+  ) {
+    this.names = new NameRegistry(clock);
+    this.failures = new FailureLimiter(clock);
   }
+
+  // -------------------------------------------------------------------------
+  // Names & accounts
+  // -------------------------------------------------------------------------
+
+  /** Called when a token's name or login changes, so rooms can show the new name. */
+  onSessionChanged: (token: string) => void = () => {};
 
   private accountOf(token: string): Promise<AccountRow | null> {
     return this.store.accountByTokenHash(sha256(token));
   }
 
-  async getAccount(token: string): Promise<Ack<{ account: AccountView | null }>> {
+  /** Who `token` is: its registered (logged-in) account, else the name it holds, else null. */
+  async session(token: string): Promise<SessionView | null> {
     const a = await this.accountOf(token);
-    return { ok: true, account: a && this.accountView(a) };
-  }
-
-  private static checkNickname(nickname: string) {
-    const problem = nicknameProblem(nickname);
-    if (problem === null) return null;
-    return {
-      ok: false as const,
-      error:
-        problem === 'unavailable'
-          ? ('NICKNAME_UNAVAILABLE' as const)
-          : ('NICKNAME_INVALID' as const),
-    };
-  }
-
-  async claim(
-    token: string,
-    nickname: string,
-  ): Promise<Ack<{ account: AccountView; recoveryCode: string }>> {
-    const bad = PlayerService.checkNickname(nickname);
-    if (bad) return bad;
-    if (await this.accountOf(token)) return { ok: false, error: 'HAS_ACCOUNT' };
-    const recoveryCode = generateRecoveryCode();
-    const a = await this.store.createAccount({
-      nickname,
-      tokenHash: sha256(token),
-      recoveryHash: sha256(normalizeRecoveryCode(recoveryCode) as string),
-      now: this.clock.now(),
-    });
-    if (!a) return { ok: false, error: 'NICKNAME_TAKEN' };
-    return { ok: true, account: this.accountView(a), recoveryCode };
-  }
-
-  async rename(token: string, nickname: string): Promise<Ack<{ account: AccountView | null }>> {
-    const bad = PlayerService.checkNickname(nickname);
-    if (bad) return bad;
-    const a = await this.accountOf(token);
-    if (!a) return { ok: false, error: 'NO_ACCOUNT' };
-    if (a.nickname === nickname) return { ok: true, account: this.accountView(a) };
-    if (this.accountView(a).renameAvailableAt !== null)
-      return { ok: false, error: 'RENAME_TOO_SOON' };
-    const now = this.clock.now();
-    if (!(await this.store.renameAccount(a.id, nickname, now))) {
-      return { ok: false, error: 'NICKNAME_TAKEN' };
-    }
-    return { ok: true, account: this.accountView({ ...a, nickname, renamedAt: now }) };
+    if (a) return { name: a.nickname, registered: true };
+    const name = this.names.nameOf(token);
+    return name ? { name, registered: false } : null;
   }
 
   /**
-   * Links this browser's token to the account the code belongs to. Other tokens of that account
-   * keep working. If this token had a different account, it switches over (that account stays
-   * reachable through its own recovery code). The code stays valid until a new one is made.
+   * On connect: a logged-in token gets its account; otherwise it keeps (or re-takes) the name
+   * the browser remembers, if that's still free. `member` is the connection (socket id).
    */
-  async recover(token: string, code: string): Promise<Ack<{ account: AccountView | null }>> {
-    const normalized = normalizeRecoveryCode(code);
-    if (!normalized) return { ok: false, error: 'BAD_RECOVERY_CODE' };
-    const a = await this.store.accountByRecoveryHash(sha256(normalized));
-    if (!a) return { ok: false, error: 'BAD_RECOVERY_CODE' };
-    await this.store.linkToken(a.id, sha256(token), this.clock.now());
-    return { ok: true, account: this.accountView(a) };
+  async hello(token: string, name: string | undefined, member: string): Promise<HelloAck> {
+    this.names.sweep();
+    const a = await this.accountOf(token);
+    if (a) return { ok: true, session: { name: a.nickname, registered: true }, nameError: null };
+    const held = this.names.nameOf(token);
+    if (held && (!name || nicknameKey(name) === nicknameKey(held))) {
+      this.names.attach(token, member);
+      return { ok: true, session: { name: held, registered: false }, nameError: null };
+    }
+    if (!name) return { ok: true, session: null, nameError: null };
+    const res = await this.setName(token, name, member);
+    return res.ok
+      ? { ok: true, session: res.session, nameError: null }
+      : { ok: true, session: null, nameError: res.error };
   }
 
-  /** Replaces the recovery code; the old one stops working. */
-  async newRecoveryCode(token: string): Promise<Ack<{ recoveryCode: string }>> {
+  /**
+   * Picks a name (unregistered). Fails if it breaks the rules, is registered (log in instead),
+   * or another connected player holds it. Picking a different name while logged in logs out.
+   */
+  async setName(token: string, name: string, member: string): Promise<SessionAck> {
+    const problem = nicknameProblem(name);
+    if (problem) {
+      return {
+        ok: false,
+        error: problem === 'unavailable' ? 'NICKNAME_UNAVAILABLE' : 'NICKNAME_INVALID',
+      };
+    }
+    const mine = await this.accountOf(token);
+    const registered = await this.store.accountByNickname(name);
+    if (registered) {
+      if (mine?.id === registered.id) {
+        return { ok: true, session: { name: mine.nickname, registered: true } };
+      }
+      return { ok: false, error: 'NAME_REGISTERED' };
+    }
+    const holder = this.names.holderOf(name);
+    if (holder && holder !== token) return { ok: false, error: 'NAME_IN_USE' };
+    if (mine) await this.store.unlinkToken(sha256(token));
+    this.names.hold(token, name, member);
+    this.onSessionChanged(token);
+    return { ok: true, session: { name, registered: false } };
+  }
+
+  /** Adds a password to the name this token holds: the name becomes an account. */
+  async register(token: string, password: string): Promise<SessionAck> {
+    if (await this.accountOf(token)) return { ok: false, error: 'ALREADY_REGISTERED' };
+    const name = this.names.nameOf(token);
+    if (!name) return { ok: false, error: 'NO_NAME' };
+    if (password.length < PASSWORD_MIN) return { ok: false, error: 'PASSWORD_TOO_SHORT' };
+    const a = await this.store.createAccount({
+      nickname: name,
+      tokenHash: sha256(token),
+      password: await hashPassword(password),
+      now: this.clock.now(),
+    });
+    if (!a) return { ok: false, error: 'NAME_REGISTERED' };
+    this.names.release(token);
+    this.onSessionChanged(token);
+    return { ok: true, session: { name: a.nickname, registered: true } };
+  }
+
+  /** Logs this browser in to a registered name. Failures are rate-limited per name and member. */
+  async login(token: string, name: string, password: string, member: string): Promise<SessionAck> {
+    const keys = [`name:${nicknameKey(name)}`, `member:${member}`];
+    if (this.failures.blocked(...keys)) return { ok: false, error: 'RATE_LIMITED' };
+    const a = await this.store.accountByNickname(name);
+    const stored = a ? await this.store.password(a.id) : null;
+    if (!a || !(await verifyPassword(password, stored))) {
+      this.failures.fail(...keys);
+      return { ok: false, error: 'BAD_LOGIN' };
+    }
+    await this.store.linkToken(a.id, sha256(token), this.clock.now());
+    this.names.release(token);
+    this.onSessionChanged(token);
+    return { ok: true, session: { name: a.nickname, registered: true } };
+  }
+
+  /** Unlinks this browser from its account (and drops any held name): back to picking a name. */
+  async logout(token: string): Promise<SessionAck> {
+    await this.store.unlinkToken(sha256(token));
+    this.names.release(token);
+    this.onSessionChanged(token);
+    return { ok: true, session: null };
+  }
+
+  /** Needs the current password. Other browsers logged in to the account are logged out. */
+  async changePassword(
+    token: string,
+    oldPassword: string,
+    newPassword: string,
+    member: string,
+  ): Promise<Ack> {
     const a = await this.accountOf(token);
-    if (!a) return { ok: false, error: 'NO_ACCOUNT' };
-    const recoveryCode = generateRecoveryCode();
-    await this.store.setRecoveryHash(a.id, sha256(normalizeRecoveryCode(recoveryCode) as string));
-    return { ok: true, recoveryCode };
+    if (!a) return { ok: false, error: 'NOT_REGISTERED' };
+    const keys = [`account:${a.id}`, `member:${member}`];
+    if (this.failures.blocked(...keys)) return { ok: false, error: 'RATE_LIMITED' };
+    if (!(await verifyPassword(oldPassword, await this.store.password(a.id)))) {
+      this.failures.fail(...keys);
+      return { ok: false, error: 'BAD_LOGIN' };
+    }
+    if (newPassword.length < PASSWORD_MIN) return { ok: false, error: 'PASSWORD_TOO_SHORT' };
+    await this.store.setPassword(a.id, await hashPassword(newPassword));
+    await this.store.unlinkOtherTokens(a.id, sha256(token));
+    return { ok: true };
+  }
+
+  /** A connection closed: its token's unregistered name enters the grace period. */
+  disconnect(member: string): void {
+    this.names.detach(member);
   }
 
   // -------------------------------------------------------------------------
@@ -228,10 +304,13 @@ export class PlayerService {
   // Rooms & ratings
   // -------------------------------------------------------------------------
 
-  /** A token's account and rating in `tc`, for showing in a room; null if anonymous. */
+  /** A token's name, and account + rating in `tc` if registered; null if it has no name. */
   async identify(token: string, tc: TimeControlId): Promise<SeatProfile | null> {
     const a = await this.accountOf(token);
-    if (!a) return null;
+    if (!a) {
+      const name = this.names.nameOf(token);
+      return name ? { accountId: null, nickname: name, rating: 0, rd: 0 } : null;
+    }
     const r = await this.store.rating(a.id, tc);
     const { rating, rd } = r ?? GLICKO2_DEFAULT;
     return { accountId: a.id, nickname: a.nickname, rating, rd };
@@ -267,13 +346,16 @@ export class PlayerService {
     const w = game.players[winMark];
     const l = game.players[other(winMark)];
     if (!w.profile || !l.profile) return;
+    if (w.profile.accountId === null || l.profile.accountId === null) return;
+    const wId = w.profile.accountId;
+    const lId = l.profile.accountId;
     // Read the stored ratings, not the room's copy: they may have changed in another room.
     const current = async (accountId: number): Promise<Glicko2Rating> => {
       const r = await this.store.rating(accountId, game.timeControl);
       return r ? { rating: r.rating, rd: r.rd, vol: r.vol } : { ...GLICKO2_DEFAULT };
     };
-    const wBefore = await current(w.profile.accountId);
-    const lBefore = await current(l.profile.accountId);
+    const wBefore = await current(wId);
+    const lBefore = await current(lId);
     const after = rateGame(wBefore, lBefore);
     await this.store.saveRatedGame({
       timeControl: game.timeControl,
@@ -281,8 +363,8 @@ export class PlayerService {
       reason: game.result.reason,
       startedAt: game.startedAt,
       endedAt: game.endedAt,
-      winner: { accountId: w.profile.accountId, before: wBefore, after: after.winner },
-      loser: { accountId: l.profile.accountId, before: lBefore, after: after.loser },
+      winner: { accountId: wId, before: wBefore, after: after.winner },
+      loser: { accountId: lId, before: lBefore, after: after.loser },
     });
     const change = (before: Glicko2Rating, next: Glicko2Rating) => ({
       before: Math.round(before.rating),

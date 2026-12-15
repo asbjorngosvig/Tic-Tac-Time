@@ -1,10 +1,13 @@
 import type { Socket } from 'socket.io';
 import {
-  accountClaimSchema,
-  accountGetSchema,
-  accountRecoverSchema,
+  changePasswordSchema,
   leaderboardGetSchema,
+  loginSchema,
+  nameSetSchema,
   profileGetSchema,
+  registerSchema,
+  sessionHelloSchema,
+  tokenOnlySchema,
   type ClientToServerEvents,
   type ServerToClientEvents,
 } from '@ttt/shared';
@@ -13,27 +16,40 @@ import type { PlayerService } from './players.js';
 
 type AnySocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
-/** account:*, profile:get and leaderboard:get. Stateless per socket: each call sends its token. */
+/**
+ * session:hello, name:set, account:*, profile:get and leaderboard:get. Each call sends its
+ * token; the socket id identifies the connection that holds a picked name. Passwords are never
+ * logged or sent back.
+ */
 export function attachAccountHandlers(socket: AnySocket, players: PlayerService): void {
+  const member = socket.id;
   socket.on(
-    'account:get',
-    handler(accountGetSchema, ({ token }) => players.getAccount(token)),
+    'session:hello',
+    handler(sessionHelloSchema, ({ token, name }) => players.hello(token, name, member)),
   );
   socket.on(
-    'account:claim',
-    handler(accountClaimSchema, ({ token, nickname }) => players.claim(token, nickname)),
+    'name:set',
+    handler(nameSetSchema, ({ token, name }) => players.setName(token, name, member)),
   );
   socket.on(
-    'account:rename',
-    handler(accountClaimSchema, ({ token, nickname }) => players.rename(token, nickname)),
+    'account:register',
+    handler(registerSchema, ({ token, password }) => players.register(token, password)),
   );
   socket.on(
-    'account:recover',
-    handler(accountRecoverSchema, ({ token, code }) => players.recover(token, code)),
+    'account:login',
+    handler(loginSchema, ({ token, name, password }) =>
+      players.login(token, name, password, member),
+    ),
   );
   socket.on(
-    'account:newRecoveryCode',
-    handler(accountGetSchema, ({ token }) => players.newRecoveryCode(token)),
+    'account:logout',
+    handler(tokenOnlySchema, ({ token }) => players.logout(token)),
+  );
+  socket.on(
+    'account:changePassword',
+    handler(changePasswordSchema, ({ token, oldPassword, newPassword }) =>
+      players.changePassword(token, oldPassword, newPassword, member),
+    ),
   );
   socket.on(
     'profile:get',
@@ -45,4 +61,5 @@ export function attachAccountHandlers(socket: AnySocket, players: PlayerService)
       players.leaderboard(timeControl, limit, offset, token),
     ),
   );
+  socket.on('disconnect', () => players.disconnect(member));
 }

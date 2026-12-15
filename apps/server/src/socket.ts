@@ -39,6 +39,13 @@ export function attachSocketHandlers(
     room.onChange = () => io.to(room.id).emit('room:state', room.snapshot());
     players.attachRoom(room);
   };
+  // A name change, login or logout shows up in every room where that token is seated.
+  players.onSessionChanged = (token) => {
+    for (const room of rooms.roomsWith(token)) {
+      const seat = room.seatOf(token);
+      if (seat) void players.refreshSeat(room, seat);
+    }
+  };
 
   matchmaker.onMatched = ({ roomId, players }) => {
     for (const { members } of players) {

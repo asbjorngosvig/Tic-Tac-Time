@@ -5,27 +5,28 @@ import type { EndReason, Glicko2Rating, TimeControlId } from '@ttt/shared';
  * database (e.g. the host's MySQL) can implement the same interface later; the SQLite version
  * answers synchronously under the hood.
  *
- * Secrets never reach the store in the clear: session tokens and recovery codes arrive as
- * SHA-256 hex digests.
+ * Secrets never reach the store in the clear: session tokens arrive as SHA-256 hex digests and
+ * passwords as scrypt hashes with their salt.
  */
 export interface Store {
   // --- Accounts -----------------------------------------------------------
   accountByTokenHash(tokenHash: string): Promise<AccountRow | null>;
   accountByNickname(nickname: string): Promise<AccountRow | null>;
   accountById(id: number): Promise<AccountRow | null>;
-  accountByRecoveryHash(recoveryHash: string): Promise<AccountRow | null>;
-  /** Creates an account and links the token. Returns null if the nickname is taken. */
+  /** Registers a name and links the token. Returns null if the name is taken. */
   createAccount(input: {
     nickname: string;
     tokenHash: string;
-    recoveryHash: string;
+    password: PasswordHash;
     now: number;
   }): Promise<AccountRow | null>;
-  /** Returns false if another account holds the nickname (case-insensitively). */
-  renameAccount(id: number, nickname: string, now: number): Promise<boolean>;
-  setRecoveryHash(id: number, recoveryHash: string): Promise<void>;
+  password(accountId: number): Promise<PasswordHash | null>;
+  setPassword(accountId: number, password: PasswordHash): Promise<void>;
   /** Links a token to an account, moving it off any account it was linked to before. */
   linkToken(accountId: number, tokenHash: string, now: number): Promise<void>;
+  unlinkToken(tokenHash: string): Promise<void>;
+  /** Unlinks every token of the account except `keepTokenHash` (logs other browsers out). */
+  unlinkOtherTokens(accountId: number, keepTokenHash: string): Promise<void>;
 
   // --- Ratings & games ----------------------------------------------------
   /** The account's rating in `tc`, or null if it has no rated games there. */
@@ -57,8 +58,12 @@ export interface AccountRow {
   id: number;
   nickname: string;
   createdAt: number;
-  /** Last rename (claiming doesn't count), or null. */
-  renamedAt: number | null;
+}
+
+/** scrypt output and its per-account random salt, both hex. */
+export interface PasswordHash {
+  hash: string;
+  salt: string;
 }
 
 export interface RatingRow extends Glicko2Rating {

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GLICKO2_DEFAULT, type Glicko2Rating } from '@ttt/shared';
+import { DatabaseSync } from 'node:sqlite';
 import { openSqliteStore } from './sqliteStore.js';
 import type { Store } from './store.js';
 
@@ -16,8 +17,9 @@ afterEach(() => {
   store.close();
 });
 
+const pw = (n: string) => ({ hash: `hash-${n}`, salt: `salt-${n}` });
 const make = (nickname: string, n = nickname) =>
-  store.createAccount({ nickname, tokenHash: `tok-${n}`, recoveryHash: `rec-${n}`, now: 1000 });
+  store.createAccount({ nickname, tokenHash: `tok-${n}`, password: pw(n), now: 1000 });
 
 const r = (rating: number, rd = 60): Glicko2Rating => ({ rating, rd, vol: 0.06 });
 
@@ -34,41 +36,40 @@ async function play(winnerId: number, loserId: number, w: Glicko2Rating, l: Glic
 }
 
 describe('SqliteStore accounts', () => {
-  it('creates accounts and finds them by token, nickname (any case) and recovery hash', async () => {
+  it('creates accounts and finds them by token and nickname (any case)', async () => {
     const a = await make('Alice');
-    expect(a).toMatchObject({ nickname: 'Alice', renamedAt: null });
+    expect(a).toEqual({ id: expect.any(Number), nickname: 'Alice', createdAt: 1000 });
     expect((await store.accountByTokenHash('tok-Alice'))?.id).toBe(a?.id);
     expect((await store.accountByNickname('aLiCe'))?.id).toBe(a?.id);
-    expect((await store.accountByRecoveryHash('rec-Alice'))?.id).toBe(a?.id);
     expect(await store.accountByTokenHash('nope')).toBeNull();
+    expect(await store.password(a!.id)).toEqual(pw('Alice'));
   });
 
   it('keeps nicknames unique case-insensitively', async () => {
     expect(await make('Alice')).not.toBeNull();
     expect(await make('ALICE', 'other')).toBeNull();
-    const bob = await make('Bob');
-    expect(await store.renameAccount(bob!.id, 'alice', 5)).toBe(false);
-    expect(await store.renameAccount(bob!.id, 'Robert', 5)).toBe(true);
-    expect(await store.accountByNickname('bob')).toBeNull();
-    expect((await store.accountById(bob!.id))?.renamedAt).toBe(5);
   });
 
-  it('links extra tokens and moves a token between accounts', async () => {
+  it('links, moves and unlinks tokens', async () => {
     const a = (await make('Alice'))!;
     const b = (await make('Bob'))!;
     await store.linkToken(a.id, 'tok-new', 2);
     expect((await store.accountByTokenHash('tok-new'))?.id).toBe(a.id);
-    expect((await store.accountByTokenHash('tok-Alice'))?.id).toBe(a.id);
     await store.linkToken(a.id, 'tok-Bob', 3);
     expect((await store.accountByTokenHash('tok-Bob'))?.id).toBe(a.id);
     expect((await store.accountById(b.id))?.nickname).toBe('Bob');
+    await store.unlinkToken('tok-new');
+    expect(await store.accountByTokenHash('tok-new')).toBeNull();
+    await store.unlinkOtherTokens(a.id, 'tok-Alice');
+    expect(await store.accountByTokenHash('tok-Bob')).toBeNull();
+    expect((await store.accountByTokenHash('tok-Alice'))?.id).toBe(a.id);
   });
 
-  it('replaces the recovery hash', async () => {
+  it('replaces the password hash', async () => {
     const a = (await make('Alice'))!;
-    await store.setRecoveryHash(a.id, 'rec-2');
-    expect(await store.accountByRecoveryHash('rec-Alice')).toBeNull();
-    expect((await store.accountByRecoveryHash('rec-2'))?.id).toBe(a.id);
+    await store.setPassword(a.id, pw('new'));
+    expect(await store.password(a.id)).toEqual(pw('new'));
+    expect(await store.password(999)).toBeNull();
   });
 });
 
@@ -116,11 +117,25 @@ describe('SqliteStore file', () => {
     const path = join(dir, 'nested', 'ttt.sqlite');
     try {
       const first = openSqliteStore(path);
-      await first.createAccount({ nickname: 'Alice', tokenHash: 't', recoveryHash: 'r', now: 1 });
+      await first.createAccount({ nickname: 'Alice', tokenHash: 't', password: pw('a'), now: 1 });
       first.close();
       const second = openSqliteStore(path);
       expect((await second.accountByNickname('alice'))?.nickname).toBe('Alice');
       second.close();
+      // The final schema has passwords and no recovery codes or renames.
+      const db = new DatabaseSync(path);
+      const cols = (db.prepare('PRAGMA table_info(accounts)').all() as { name: string }[]).map(
+        (c) => c.name,
+      );
+      db.close();
+      expect(cols).toEqual([
+        'id',
+        'nickname',
+        'nickname_key',
+        'password_hash',
+        'password_salt',
+        'created_at',
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
