@@ -1,7 +1,5 @@
 <script lang="ts">
   import {
-    ELO_FLOOR,
-    ELO_START,
     END_REASON_TEXT,
     TIME_CONTROLS,
     TIME_CONTROL_IDS,
@@ -85,10 +83,6 @@
         </li>
       {/each}
     </ul>
-    <p class="note">
-      Elo: everyone starts at {ELO_START}. A win against an equal player is worth +16, and beating a
-      stronger player earns more. Ratings never drop below {ELO_FLOOR}.
-    </p>
   </section>
 
   <section aria-labelledby="recent-title">
@@ -220,15 +214,10 @@
     line-height: 1.1;
   }
 
-  .note,
-  .empty {
-    margin: 1rem 0 0;
-    color: var(--muted);
-    max-width: 44rem;
-  }
-
   .empty {
     margin: 0;
+    color: var(--muted);
+    max-width: 44rem;
   }
 
   .scroll {
