@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MATCH_JOIN_DEADLINE_MS, MATCH_RECHECK_MS } from '../matchmaker.js';
+import { MATCH_JOIN_DEADLINE_MS, MATCH_REJOIN_GRACE_MS, MATCH_RECHECK_MS } from '../matchmaker.js';
 import { createHarness, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -116,7 +116,7 @@ describe('quick match', () => {
     expect(await c.matched).not.toBe(roomId);
   });
 
-  it('keeps watching a room still counting down at the deadline, and calls it off if it falls back', async () => {
+  it('keeps watching a room still counting down at the deadline, and calls it off if a player stays away', async () => {
     const a = await h.queue();
     const b = await h.queue();
     const roomId = await a.matched;
@@ -132,12 +132,43 @@ describe('quick match', () => {
     h.clock.advance(100);
     expect(h.app.rooms.get(roomId)).toBeDefined();
 
-    // B drops out mid-countdown: back to waiting, and nothing would ever call it off before.
+    // B drops out mid-countdown and doesn't come back: called off once the grace period is over.
     pb.close();
     await pa.waitFor((s) => s.phase === 'waiting', 'waiting');
+    h.clock.advance(MATCH_REJOIN_GRACE_MS);
+    expect(h.app.rooms.get(roomId)).toBeDefined();
     h.clock.advance(MATCH_RECHECK_MS);
     expect(await noShow).toBe(roomId);
     expect(h.app.rooms.get(roomId)).toBeUndefined();
+  });
+
+  it('lets a player who refreshes during a post-deadline countdown come back and play', async () => {
+    const a = await h.queue();
+    const b = await h.queue();
+    const roomId = await a.matched;
+    await b.matched;
+    h.clock.advance(MATCH_JOIN_DEADLINE_MS - 100);
+    const pa = await h.connect(roomId, a.token);
+    const pb = await h.connect(roomId, b.token);
+    await pa.waitFor((s) => s.phase === 'countdown', 'countdown');
+    let noShow = false;
+    pa.socket.once('queue:noshow', () => (noShow = true));
+    h.clock.advance(100); // the deadline passes during the countdown
+
+    // B refreshes: disconnects, and is back 2 s later.
+    pb.close();
+    await pa.waitFor((s) => s.phase === 'waiting', 'waiting');
+    h.clock.advance(2000);
+    expect(h.app.rooms.get(roomId)).toBeDefined();
+    const pb2 = await h.connect(roomId, b.token);
+    expect(pb2.role).toBe('p2');
+    await pa.waitFor((s) => s.phase === 'countdown', 'countdown again');
+    h.clock.advance(3000);
+    await pb2.waitFor((s) => s.phase === 'playing', 'playing');
+    h.clock.advance(MATCH_RECHECK_MS * 3); // re-checks pass (under the 10 s clock)
+    await pa.emit('time:ping', { t0: 0 }); // a round trip, so a stray noshow would have arrived
+    expect(noShow).toBe(false);
+    expect(h.app.rooms.get(roomId)?.snapshot().phase).toBe('playing');
   });
 
   it('leaves a room alone once its game is playing, even if it started after the deadline', async () => {

@@ -1,11 +1,17 @@
-import { DEFAULT_TIME_CONTROL, TIME_CONTROL_IDS, type TimeControlId } from '@ttt/shared';
+import {
+  DEFAULT_TIME_CONTROL,
+  MATCH_JOIN_DEADLINE_MS,
+  TIME_CONTROL_IDS,
+  type TimeControlId,
+} from '@ttt/shared';
 import type { Clock, TimerHandle } from './clock.js';
 import type { RoomManager } from './roomManager.js';
 
-/** How long both matched players have to connect to their room before it is called off. */
-export const MATCH_JOIN_DEADLINE_MS = 15_000;
+export { MATCH_JOIN_DEADLINE_MS };
 /** After the deadline, how often to look again at a room that is still counting down. */
 export const MATCH_RECHECK_MS = 1_000;
+/** After the deadline, how long a room that fell back from countdown gets for both to return. */
+export const MATCH_REJOIN_GRACE_MS = 5_000;
 
 export interface Match {
   roomId: string;
@@ -30,7 +36,8 @@ export interface MatchedPlayer {
  * A matched room must start (both players connected) within `joinDeadlineMs`. Otherwise
  * `onNoShow` fires and the room is removed, so whoever did show up isn't stuck waiting. A room
  * still counting down at the deadline is watched until its first game is actually playing: if a
- * player drops out during the countdown it falls back to waiting and is called off then.
+ * player drops out during the countdown (e.g. a refresh) it falls back to waiting, and is called
+ * off unless both are back within `MATCH_REJOIN_GRACE_MS`.
  *
  * A player who meanwhile sat down in a live game elsewhere (same token, another tab) is never
  * paired: they are dropped from the queue at pairing time and `onDropped` fires.
@@ -173,17 +180,32 @@ export class Matchmaker {
     }
   }
 
-  private scheduleDeadline(roomId: string, ms: number): void {
+  /**
+   * `watching`: this is a re-check after the deadline. `fellBackAt`: when a re-check first saw
+   * the room back in waiting (so the grace period runs from at most one re-check after the drop).
+   */
+  private scheduleDeadline(
+    roomId: string,
+    ms: number,
+    watching = false,
+    fellBackAt: number | null = null,
+  ): void {
     const timer = this.clock.setTimeout(() => {
       this.deadlines.delete(timer);
       const room = this.rooms.get(roomId);
       if (!room) return;
       if (room.unstarted) {
+        const since = fellBackAt ?? this.clock.now();
+        if (watching && this.clock.now() - since < MATCH_REJOIN_GRACE_MS) {
+          // Someone dropped out of the countdown, maybe just refreshing: give them a moment.
+          this.scheduleDeadline(roomId, MATCH_RECHECK_MS, true, since);
+          return;
+        }
         this.onNoShow(roomId);
         this.rooms.remove(roomId);
       } else if (room.snapshot().phase === 'countdown') {
         // Both came, but the game isn't on yet: someone may still drop out before it starts.
-        this.scheduleDeadline(roomId, MATCH_RECHECK_MS);
+        this.scheduleDeadline(roomId, MATCH_RECHECK_MS, true);
       }
     }, ms);
     this.deadlines.add(timer);
