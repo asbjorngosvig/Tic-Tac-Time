@@ -186,6 +186,9 @@ WebSockets through without extra settings.
 2. In the service's **Settings**: keep **Replicas = 1**, turn **off** "App Sleeping"/serverless
    (sleeping would end running games), and set the healthcheck path to `/healthz`.
 3. **Add a volume** mounted at `/data` (the image already sets `TTT_DB_PATH=/data/ttt.sqlite`).
+   Railway volumes are owned by root, while the image runs as the unprivileged `node` user, so
+   the database couldn't be written. Under **Variables** add `RAILWAY_RUN_UID=0` (Railway's
+   documented setting for this) so the app can write to the volume.
 4. **Networking → Generate Domain** for a `*.up.railway.app` address with HTTPS.
 
 **Domain + HTTPS:** under Networking → Custom Domain, add your domain and create the `CNAME`

@@ -310,7 +310,7 @@
     gap: 1.4rem;
   }
 
-  /* The room's time control, the one fact about this game that never changes. */
+  /* The room's time control (fixed once an opponent has joined). */
   .sheet-head {
     display: flex;
     align-items: baseline;

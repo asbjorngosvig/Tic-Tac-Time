@@ -110,9 +110,9 @@ class RoomStore {
 
   async setTimeControl(timeControl: TimeControlId): Promise<void> {
     if (timeControl === this.snapshot?.timeControl) return;
-    timeControlPref.value = timeControl;
     const res = await socket.emitWithAck('room:timeControl', { timeControl });
-    if (!res.ok) this.flash(ERROR_TEXT[res.error] ?? res.error);
+    if (res.ok) timeControlPref.value = timeControl;
+    else this.flash(ERROR_TEXT[res.error] ?? res.error);
   }
 
   resign = (): Promise<void> => this.command('game:resign');

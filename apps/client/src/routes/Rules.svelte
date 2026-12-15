@@ -21,8 +21,8 @@
   const x = (age: number, state?: DiagramCell['state']): DiagramCell => ({ mark: 'X', age, state });
   const o: DiagramCell = { mark: 'O' };
 
-  const before: Diagram = [x(1), null, x(2), o, o, null, null, x(3), null];
-  const placing: Diagram = [x(1, 'gone'), null, x(2), o, o, null, null, x(3), x(4, 'new')];
+  const before: Diagram = [x(1), null, x(2), o, o, null, o, x(3), null];
+  const placing: Diagram = [x(1, 'gone'), null, x(2), o, o, null, o, x(3), x(4, 'new')];
 
   // Table rows come straight from the shared presets, so the page can't drift from the game.
   const sec = (ms: number) => `${ms / 1000} s`;
@@ -243,6 +243,11 @@
     font-size: 0.75rem;
     line-height: 1;
     color: var(--muted);
+  }
+
+  /* --muted on the amber tint is too faint in dark mode. */
+  .sq.new .age {
+    color: var(--text);
   }
 
   table {
