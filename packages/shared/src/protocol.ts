@@ -18,6 +18,7 @@ export const createRoomSchema = z.object({ timeControl: timeControlIdSchema.opti
 export const joinRoomSchema = z.object({ roomId: roomIdSchema, token: tokenSchema }).strict();
 export const moveSchema = z.object({ cell: z.number().int().min(0).max(8) }).strict();
 export const emptySchema = z.object({}).strict();
+export const setTimeControlSchema = z.object({ timeControl: timeControlIdSchema }).strict();
 export const pingSchema = z.object({ t0: z.number().finite() }).strict();
 export const queueJoinSchema = z
   .object({ token: tokenSchema, timeControl: timeControlIdSchema.optional() })
@@ -48,6 +49,7 @@ export const leaderboardGetSchema = z
 export type CreateRoomPayload = z.infer<typeof createRoomSchema>;
 export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
 export type MovePayload = z.infer<typeof moveSchema>;
+export type SetTimeControlPayload = z.infer<typeof setTimeControlSchema>;
 export type PingPayload = z.infer<typeof pingSchema>;
 export type QueueJoinPayload = z.infer<typeof queueJoinSchema>;
 export type AccountGetPayload = z.infer<typeof accountGetSchema>;
@@ -191,6 +193,8 @@ export type ErrorCode =
   | 'NOT_A_PLAYER'
   | 'NOT_PLAYING'
   | 'NOT_ENDED'
+  /** `room:timeControl` after the opponent joined, or from anyone but the creator. */
+  | 'LOCKED'
   /** `queue:join` while holding a seat in a countdown or running game. */
   | 'IN_GAME'
   /** The token has no account (account:rename, account:newRecoveryCode). */
@@ -229,6 +233,8 @@ export type LeaderboardAck = Ack<LeaderboardPage>;
 export interface ClientToServerEvents {
   'room:create': (payload: CreateRoomPayload, ack: (res: CreateRoomAck) => void) => void;
   'room:join': (payload: JoinRoomPayload, ack: (res: JoinRoomAck) => void) => void;
+  /** Creator only, before anyone else has taken the second seat. */
+  'room:timeControl': (payload: SetTimeControlPayload, ack: (res: Ack) => void) => void;
   'game:move': (payload: MovePayload, ack: (res: Ack) => void) => void;
   'game:resign': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
   'rematch:request': (payload: Record<string, never>, ack: (res: Ack) => void) => void;

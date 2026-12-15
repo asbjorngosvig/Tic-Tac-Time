@@ -1,4 +1,5 @@
 import type { ErrorCode, Mark, Role, Snapshot, TimeControlId } from '@ttt/shared';
+import { timeControlPref } from './timeControl.svelte';
 import { getSessionToken } from './session';
 import { socket } from './socket';
 import { play } from './sound';
@@ -7,6 +8,7 @@ import { syncClock } from './timeSync';
 const ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
   ROOM_NOT_FOUND: 'This game does not exist or has expired.',
   NOT_YOUR_TURN: 'Not your turn.',
+  LOCKED: 'Your opponent is here: the time control is locked.',
   OCCUPIED: 'That square is taken.',
   GAME_OVER: 'The game is over.',
 };
@@ -96,6 +98,20 @@ class RoomStore {
 
   async move(cell: number): Promise<void> {
     const res = await socket.emitWithAck('game:move', { cell });
+    if (!res.ok) this.flash(ERROR_TEXT[res.error] ?? res.error);
+  }
+
+  /** The creator can still change the control while nobody else has joined. */
+  get canChangeTimeControl(): boolean {
+    const s = this.snapshot;
+    if (!s || this.role !== 'p1' || s.phase !== 'waiting' || s.gameNumber > 0) return false;
+    return !(s.players.X.seat === 'p2' ? s.players.X : s.players.O).joined;
+  }
+
+  async setTimeControl(timeControl: TimeControlId): Promise<void> {
+    if (timeControl === this.snapshot?.timeControl) return;
+    timeControlPref.value = timeControl;
+    const res = await socket.emitWithAck('room:timeControl', { timeControl });
     if (!res.ok) this.flash(ERROR_TEXT[res.error] ?? res.error);
   }
 

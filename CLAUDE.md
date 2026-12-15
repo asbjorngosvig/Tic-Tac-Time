@@ -130,7 +130,8 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
 - **Cleanup:** a room is deleted 60 s after both players have left (when not mid-game), or after
   10 min of inactivity. Rooms are in memory only, so run a single process.
 - Every client→server event uses a Socket.IO ack: `{ ok: true, ... } | { ok: false, error }`.
-- **Time controls:** `room:create {timeControl?}` and `queue:join {token, timeControl?}` (default
+- **Time controls:** `room:create {timeControl?}`, `room:timeControl {timeControl}` (creator only, while waiting and before
+  anyone else has joined; otherwise `LOCKED`) and `queue:join {token, timeControl?}` (default
   `standard`). The Snapshot carries `timeControl` (an id; clients look it up in `TIME_CONTROLS`).
   Room option `initialClockMs` (default `null`) overrides the start clock, for tests only.
 - **Quick match:** `queue:join {token, timeControl?}` / `queue:leave {}`; players are paired only
@@ -155,7 +156,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (134 tests)
+pnpm test           # Vitest projects: shared + server (137 tests)
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
 pnpm format         # Prettier (+ svelte plugin); format:check in CI

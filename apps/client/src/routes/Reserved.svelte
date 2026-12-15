@@ -1,5 +1,4 @@
 <script lang="ts">
-  import CreateGame from '../components/CreateGame.svelte';
   import { router } from '../lib/router.svelte';
   import { pixelPath, pixelWidth, PIXEL_ROWS } from '../lib/pixelFont';
 
@@ -27,8 +26,9 @@
       <p class="body">{para}</p>
     {/each}
     <div class="actions">
-      <CreateGame size="normal" />
-      <a class="chip" href="/rules" onclick={router.link}>Read the rules</a>
+      <a class="btn" href="/" onclick={router.link}
+        ><span aria-hidden="true">←</span> Back to menu</a
+      >
     </div>
   </div>
 </article>

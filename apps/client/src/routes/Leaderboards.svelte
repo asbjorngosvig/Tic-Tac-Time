@@ -93,6 +93,9 @@
 {/snippet}
 
 <article class="page boards">
+  <a class="btn back" href="/" onclick={router.link}
+    ><span aria-hidden="true">←</span> Back to menu</a
+  >
   <p class="kicker">Hall of fame</p>
   <h1 class="page-title">Leaderboards</h1>
   <p class="lede">Rated quick matches only, one table per time control.</p>
@@ -182,6 +185,10 @@
 </article>
 
 <style>
+  .back {
+    margin-bottom: 2rem;
+  }
+
   .boards .page-title {
     margin: 0.5rem 0 1rem;
   }

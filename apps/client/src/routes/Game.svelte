@@ -14,6 +14,7 @@
   import Piece from '../components/Piece.svelte';
   import PixelArrow from '../components/PixelArrow.svelte';
   import ResultOverlay from '../components/ResultOverlay.svelte';
+  import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import { queue } from '../lib/queue.svelte';
   import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
@@ -163,20 +164,13 @@
     </div>
 
     <aside class="sheet" aria-label="Scoresheet">
-      <p class="caps sheet-head">
-        Scoresheet <span class="room">{tc.name} {timeControlLabel(tc)} · Room {roomId}</span>
-      </p>
-      <p class="rated-line">
+      <p class="sheet-head">
+        <span class="tc-name">{tc.name}</span>
+        <span class="tc-label tabular">{timeControlLabel(tc)}</span>
         {#if s.rated}
-          <span class="chip rated">Rated · {tc.name}</span>
-          <span class="rated-note">Ratings change when the game ends.</span>
+          <span class="chip rated">Rated</span>
         {:else}
           <span class="chip casual">Casual</span>
-          <span class="rated-note">
-            {s.matched
-              ? 'Unrated: it takes two players with nicknames.'
-              : 'Link games are unrated.'}
-          </span>
         {/if}
       </p>
 
@@ -184,6 +178,11 @@
         <section class="invite panel">
           <h2>Invite</h2>
           <p>Send this link. The first person to open it plays you.</p>
+          {#if room.canChangeTimeControl}
+            <TimeControlPicker
+              bind:value={() => s.timeControl, (v) => void room.setTimeControl(v)}
+            />
+          {/if}
           <div class="link">
             <input readonly value={link} onfocus={(e) => e.currentTarget.select()} />
             <button class="btn" onclick={copyLink}>{copied ? 'Copied' : 'Copy'}</button>
@@ -318,32 +317,36 @@
     gap: 1.4rem;
   }
 
+  /* The room's time control, the one fact about this game that never changes. */
   .sheet-head {
     display: flex;
-    justify-content: space-between;
-    gap: 1rem;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.9rem;
     margin: 0;
     padding-bottom: 0.6rem;
     border-bottom: 3px solid var(--text);
     color: var(--text);
   }
 
-  /* Room ids are case-sensitive, so not in the all-caps pixel face. */
-  .room {
-    font-family: var(--font-term);
-    font-size: 1.1rem;
-    line-height: 0.8;
-    color: var(--muted);
-    letter-spacing: 0.06em;
-    text-transform: none;
+  .tc-name {
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
   }
 
-  .rated-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem 0.6rem;
-    margin: -0.6rem 0 0;
+  .tc-label {
+    font-family: var(--font-term);
+    font-size: 1.3rem;
+    color: var(--muted);
+  }
+
+  .chip.rated,
+  .chip.casual {
+    margin-left: auto;
+    align-self: center;
   }
 
   .chip.rated {
@@ -353,12 +356,6 @@
 
   .chip.casual {
     border-style: dashed;
-  }
-
-  .rated-note {
-    font-size: 1.15rem;
-    line-height: 1.1;
-    color: var(--muted);
   }
 
   .invite {

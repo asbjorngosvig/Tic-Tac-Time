@@ -142,6 +142,9 @@
 {/snippet}
 
 <article class="page profile">
+  <a class="btn back" href="/" onclick={router.link}
+    ><span aria-hidden="true">←</span> Back to menu</a
+  >
   {#if other}
     {#key other}
       <ProfileView
@@ -292,6 +295,10 @@
 </article>
 
 <style>
+  .back {
+    margin-bottom: 2rem;
+  }
+
   .profile .page-title {
     margin: 0.5rem 0 1.25rem;
   }

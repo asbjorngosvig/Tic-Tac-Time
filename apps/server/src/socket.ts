@@ -5,6 +5,7 @@ import {
   joinRoomSchema,
   moveSchema,
   pingSchema,
+  setTimeControlSchema,
   queueJoinSchema,
   type Ack,
   type ClientToServerEvents,
@@ -125,6 +126,18 @@ export function attachSocketHandlers(
         }
         return { ok: true as const, role, snapshot: room.snapshot() };
       }),
+    );
+
+    socket.on(
+      'room:timeControl',
+      handler(setTimeControlSchema, ({ timeControl }) =>
+        asPlayer((room, seat) => {
+          const res = room.setTimeControl(seat, timeControl);
+          // Ratings are per control: show the creator's rating in the new one.
+          if (res.ok) void players.refreshSeat(room, seat);
+          return res;
+        }),
+      ),
     );
 
     socket.on(
