@@ -6,6 +6,7 @@ import {
   joinRoomSchema,
   moveSchema,
   pingSchema,
+  setTimeControlSchema,
   queueJoinSchema,
   type Ack,
   type ClientToServerEvents,
@@ -142,6 +143,13 @@ export function attachSocketHandlers(
         if (role !== 'spectator') room.connect(role);
         return { ok: true as const, role, snapshot: room.snapshot() };
       }),
+    );
+
+    socket.on(
+      'room:timeControl',
+      handler(setTimeControlSchema, ({ timeControl }) =>
+        asPlayer((room, seat) => room.setTimeControl(seat, timeControl)),
+      ),
     );
 
     socket.on(

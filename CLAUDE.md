@@ -104,7 +104,8 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
 - **Cleanup:** a room is deleted 60 s after both players have left (when not mid-game), or after
   10 min of inactivity. Rooms are in memory only, so run a single process.
 - Every client→server event uses a Socket.IO ack: `{ ok: true, ... } | { ok: false, error }`.
-- **Time controls:** `room:create {timeControl?}` and `queue:join {token, timeControl?}` (default
+- **Time controls:** `room:create {timeControl?}`, `room:timeControl {timeControl}` (creator only, while waiting and before
+  anyone else has joined; otherwise `LOCKED`) and `queue:join {token, timeControl?}` (default
   `standard`). The Snapshot carries `timeControl` (an id; clients look it up in `TIME_CONTROLS`).
   Room option `initialClockMs` (default `null`) overrides the start clock, for tests only.
 - **Quick match:** `queue:join {token, timeControl?}` / `queue:leave {}`; players are paired only

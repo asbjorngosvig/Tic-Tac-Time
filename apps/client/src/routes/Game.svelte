@@ -14,6 +14,7 @@
   import Piece from '../components/Piece.svelte';
   import PixelArrow from '../components/PixelArrow.svelte';
   import ResultOverlay from '../components/ResultOverlay.svelte';
+  import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import { queue } from '../lib/queue.svelte';
   import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
@@ -169,6 +170,11 @@
         <section class="invite panel">
           <h2>Invite</h2>
           <p>Send this link. The first person to open it plays you.</p>
+          {#if room.canChangeTimeControl}
+            <TimeControlPicker
+              bind:value={() => s.timeControl, (v) => void room.setTimeControl(v)}
+            />
+          {/if}
           <div class="link">
             <input readonly value={link} onfocus={(e) => e.currentTarget.select()} />
             <button class="btn" onclick={copyLink}>{copied ? 'Copied' : 'Copy'}</button>

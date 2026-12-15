@@ -131,3 +131,59 @@ describe('quick match by time control', () => {
     expect(await tab2.matched).toBe(roomId);
   });
 });
+
+describe('changing the time control before the game', () => {
+  it('lets the creator switch while waiting, and the game uses the new control', async () => {
+    const roomId = await h.createRoom();
+    const creator = await h.connect(roomId);
+    expect(await creator.emit('room:timeControl', { timeControl: 'rapid' })).toEqual({ ok: true });
+    const s = await creator.waitFor((x) => x.timeControl === 'rapid');
+    expect(s.players.X.remainingMs).toBe(30_000);
+
+    const guest = await h.connect(roomId);
+    h.clock.advance(3000);
+    const started = await guest.waitFor((x) => x.phase === 'playing');
+    expect(started.timeControl).toBe('rapid');
+    expect(started.players.O.remainingMs).toBe(30_000);
+  });
+
+  it('locks once the opponent has joined, and for the guest', async () => {
+    const roomId = await h.createRoom();
+    const creator = await h.connect(roomId);
+    const guest = await h.connect(roomId);
+    expect(await creator.emit('room:timeControl', { timeControl: 'bullet' })).toEqual({
+      ok: false,
+      error: 'LOCKED',
+    });
+    expect(await guest.emit('room:timeControl', { timeControl: 'bullet' })).toEqual({
+      ok: false,
+      error: 'LOCKED',
+    });
+    expect(creator.last().timeControl).toBe('standard');
+  });
+
+  it('is locked in quick-match rooms and refused for spectators and bad payloads', async () => {
+    const a = await h.queue();
+    const b = await h.queue();
+    const roomId = await a.matched;
+    await b.matched;
+    const p = await h.connect(roomId, a.token);
+    expect(await p.emit('room:timeControl', { timeControl: 'rapid' })).toEqual({
+      ok: false,
+      error: 'LOCKED',
+    });
+
+    const open = await h.createRoom();
+    await h.connect(open);
+    await h.connect(open);
+    const watcher = await h.connect(open);
+    expect(await watcher.emit('room:timeControl', { timeControl: 'rapid' })).toEqual({
+      ok: false,
+      error: 'NOT_A_PLAYER',
+    });
+    expect(await watcher.emit('room:timeControl', { timeControl: 'blitz' } as never)).toEqual({
+      ok: false,
+      error: 'INVALID_PAYLOAD',
+    });
+  });
+});

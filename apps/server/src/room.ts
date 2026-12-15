@@ -65,8 +65,8 @@ export class Room {
   private emptySince: number | null;
   private countdownTimer: TimerHandle | null = null;
   private turnTimer: TimerHandle | null = null;
-  /** Fixed for the room's lifetime, so rematches keep it. */
-  private readonly tc: TimeControl;
+  /** Kept across rematches; the creator can change it only until the opponent joins. */
+  private tc: TimeControl;
 
   /** Called whenever the public state changes; the transport broadcasts a snapshot. */
   onChange: () => void = () => {};
@@ -75,13 +75,38 @@ export class Room {
     readonly id: string,
     private readonly clock: Clock,
     private readonly opts: RoomOptions = DEFAULT_ROOM_OPTIONS,
-    readonly timeControl: TimeControlId = DEFAULT_TIME_CONTROL,
+    private _timeControl: TimeControlId = DEFAULT_TIME_CONTROL,
   ) {
-    const tc = TIME_CONTROLS[timeControl];
-    this.tc = opts.initialClockMs === null ? tc : { ...tc, initialMs: opts.initialClockMs };
+    this.tc = this.resolve(_timeControl);
     this.markOf = opts.pickFirstX() ? { p1: 'X', p2: 'O' } : { p1: 'O', p2: 'X' };
     this.lastActivity = clock.now();
     this.emptySince = clock.now();
+  }
+
+  get timeControl(): TimeControlId {
+    return this._timeControl;
+  }
+
+  private resolve(id: TimeControlId): TimeControl {
+    const tc = TIME_CONTROLS[id];
+    return this.opts.initialClockMs === null ? tc : { ...tc, initialMs: this.opts.initialClockMs };
+  }
+
+  /**
+   * The creator (p1) may change the time control while waiting for an opponent. Once p2 has
+   * claimed the seat (a link guest, or any quick-match room) it is locked.
+   */
+  setTimeControl(seat: Seat, id: TimeControlId): Ack {
+    if (seat !== 'p1' || this.seats.p2 || this.phase !== 'waiting' || this.gameNumber > 0) {
+      return { ok: false, error: 'LOCKED' };
+    }
+    if (id !== this._timeControl) {
+      this._timeControl = id;
+      this.tc = this.resolve(id);
+      this.touch();
+      this.changed();
+    }
+    return { ok: true };
   }
 
   // -------------------------------------------------------------------------
