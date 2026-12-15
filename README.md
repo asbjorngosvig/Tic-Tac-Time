@@ -71,6 +71,10 @@ Environment: `PORT` (default 3000), `HOST` (default `0.0.0.0`), `STATIC_DIR` (de
 `apps/client/dist`). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
 (or add sticky sessions + a shared store before scaling out).
 
+To deploy, `pnpm release` builds a self-contained `release/` folder (start it with
+`node app.js`; no `node_modules` needed). There's also a `Dockerfile`. **[DEPLOY.md](DEPLOY.md)**
+has step-by-step guides for shared Node hosting (Passenger), a VPS with Docker, and Railway.
+
 ## Quality
 
 ```bash

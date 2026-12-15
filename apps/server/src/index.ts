@@ -1,5 +1,19 @@
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
+
+const version = process.env.TTT_VERSION ?? 'dev';
+
+// Log crashes clearly instead of dying silently. An uncaught exception leaves the process in an
+// unknown state, so exit and let the host (Passenger, Docker, Railway) restart it. A stray
+// rejected promise is logged but doesn't take every running game down with it.
+process.on('uncaughtException', (err) => {
+  console.error(`[${new Date().toISOString()}] Uncaught exception, exiting:`, err);
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error(`[${new Date().toISOString()}] Unhandled promise rejection:`, reason);
+});
 
 // `--port` wins over PORT so the dev script can pin 3000 even when the shell sets PORT.
 const portArg = process.argv.indexOf('--port');
@@ -7,8 +21,18 @@ const port = Number(
   (portArg > -1 ? process.argv[portArg + 1] : undefined) ?? process.env.PORT ?? 3000,
 );
 const host = process.env.HOST ?? '0.0.0.0';
-const staticDir =
-  process.env.STATIC_DIR ?? fileURLToPath(new URL('../../client/dist', import.meta.url));
+
+/**
+ * Where the built client lives: STATIC_DIR if set; else `public/` next to this file (the
+ * `release/` layout: app.js + public/); else the monorepo's apps/client/dist (dev and `pnpm start`).
+ */
+function resolveStaticDir(): string {
+  if (process.env.STATIC_DIR) return process.env.STATIC_DIR;
+  const besideBundle = fileURLToPath(new URL('./public', import.meta.url));
+  if (existsSync(besideBundle)) return besideBundle;
+  return fileURLToPath(new URL('../../client/dist', import.meta.url));
+}
+const staticDir = resolveStaticDir();
 
 const app = createApp({ staticDir });
 let actualPort: number;
@@ -24,10 +48,19 @@ try {
   }
   throw err;
 }
-console.log(`Tic Tac Time server listening on http://localhost:${actualPort}`);
+console.log(
+  `Tic Tac Time ${version} listening on http://${host}:${actualPort} ` +
+    `(node ${process.version}, static ${existsSync(staticDir) ? staticDir : `${staticDir} [missing: API only]`})`,
+);
 
-const shutdown = (): void => {
+let shuttingDown = false;
+const shutdown = (signal: string): void => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received, shutting down`);
+  // Don't let a stuck connection keep the process alive past the host's kill timeout.
+  setTimeout(() => process.exit(0), 5000).unref();
   void app.close().then(() => process.exit(0));
 };
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

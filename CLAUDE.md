@@ -134,6 +134,9 @@ pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
 pnpm format         # Prettier (+ svelte plugin); format:check in CI
 pnpm build && pnpm start   # production: one Node process serving client + Socket.IO on $PORT
+pnpm release        # build + assemble release/ (app.js → server.mjs with ALL npm deps bundled,
+                    # public/, package.json, README.txt): copy it anywhere, `node app.js`, no
+                    # install. scripts/release.mjs; Dockerfile runs it; deploy guide: DEPLOY.md
 ```
 
 Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
@@ -177,6 +180,11 @@ Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
 - Line endings: `.gitattributes` forces LF (the machine has `core.autocrlf=true`); Prettier
   fails on CRLF files, so run `pnpm format` if a merge leaves CRLF behind.
 - Small text must stay readable: pixel-font text ≥ 0.75rem and ≥ 4.5:1 contrast (QA checks it).
+- Deploying: exactly ONE instance (rooms are in memory; long-polling works without sticky
+  sessions only for that reason), and the DB file (`TTT_DB_PATH`) must live outside the deploy
+  folder so uploading a release can't overwrite it. The server bundle inlines every npm dep
+  (tsup `noExternal: [/.*/]` + a `createRequire` banner); a new native dep (e.g.
+  better-sqlite3) must be made `external` and installed on the host, see DEPLOY.md.
 
 ## Status
 
