@@ -1,5 +1,7 @@
 # Tic Tac Time
 
+[![CI](https://github.com/asbjorngosvig/Tic-Tac-Time/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/asbjorngosvig/Tic-Tac-Time/actions/workflows/ci.yml)
+
 Real-time, two-player tic-tac-toe with chess clocks and a rolling three-piece limit.
 
 - Chess clocks; only the player to move is ticking. In the default **Standard** time control

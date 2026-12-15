@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # No `version:` input: the action reads `packageManager` from package.json.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          check-latest: true
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: Release smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm release
+
+          # Run the release from a folder with no node_modules anywhere above it.
+          app="$RUNNER_TEMP/ttt-release"
+          rm -rf "$app"
+          cp -R release "$app"
+          test ! -e "$app/node_modules"
+
+          port=3999
+          export PORT=$port HOST=127.0.0.1 TTT_DB_PATH="$RUNNER_TEMP/ttt-smoke.sqlite"
+          (cd "$app" && exec node app.js) > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true; echo "--- server log ---"; cat "$RUNNER_TEMP/server.log"' EXIT
+
+          base="http://127.0.0.1:$port"
+          for i in $(seq 1 30); do
+            if [ "$(curl -fsS "$base/healthz" 2>/dev/null || true)" = "ok" ]; then
+              echo "healthz ok after ${i}s"
+              break
+            fi
+            if ! kill -0 $pid 2>/dev/null; then
+              echo "server exited early"
+              exit 1
+            fi
+            if [ "$i" = 30 ]; then
+              echo "healthz did not answer ok within 30s"
+              exit 1
+            fi
+            sleep 1
+          done
+
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "$base/")
+          echo "GET / -> $status"
+          [ "$status" = 200 ]
+
+          handshake=$(curl -fsS "$base/socket.io/?EIO=4&transport=polling")
+          echo "Socket.IO handshake: $handshake"
+          case "$handshake" in
+            0\{*\"sid\"*) ;;
+            *) echo "unexpected Socket.IO handshake"; exit 1 ;;
+          esac
+
+          kill $pid
+          wait $pid || true
