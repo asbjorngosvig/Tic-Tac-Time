@@ -157,6 +157,7 @@ class PlayerStore {
     if (res.ok) {
       this.session = null;
       this.helloError = null;
+      this.wanted = '';
       storeName(null);
     }
     return res;

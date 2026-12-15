@@ -120,17 +120,25 @@ the rights to; the chess sites' own sound files are not bundled.
 
 ## Accounts and ratings
 
-- **Nickname, no password.** On `/profile` a player claims a nickname (3–16 letters, digits, `_`,
-  `-`; unique ignoring case; reserved names and a small slur blocklist are refused). It is tied
-  to the browser's session token. Renaming is allowed once per 24 h. Without a nickname you can
-  still play everything; you're just unrated and not on the leaderboards.
-- **Recovery code.** Claiming shows a 16-character code (`XXXX-XXXX-XXXX-XXXX`) once. Entering it
-  on another browser links that browser to the account; browsers already linked keep working.
-  If the browser had a different account, it switches over (that account remains reachable
-  through its own code). "Show new recovery code" replaces the code; the old one stops working.
-  The server stores only SHA-256 hashes of session tokens and recovery codes.
-- **What's rated.** Only quick-match games between two **different** accounts, including
-  rematches in the matched room. If either player has no nickname, the game is casual for both
+- **Pick a name, no sign-up.** On the first visit a small dialog asks for a name (3–16 letters,
+  digits, `_`, `-`; reserved names and a small slur blocklist are refused). That's all you need to
+  play. The browser remembers it and sends it with its session token on every connect
+  (`session:hello`). It shows in the header (click it to change name or log in) and on the
+  clock faces. An unregistered name is only reserved while in use: nobody else can take it while
+  any of your tabs is connected, or for 5 minutes after the last one disconnects (so a refresh
+  doesn't lose it). No stats are kept for it.
+- **Add a password to keep it.** On `/profile` you can add a password (at least 8 characters) to
+  the name you're using. The name is then yours for good, and rated games, wins, losses and
+  rating are saved. There is no reset: forget the password and the account is lost (the form
+  says so). Passwords are hashed with scrypt and a random per-account salt and compared in
+  constant time; session tokens are stored as SHA-256 hashes.
+- **Log in / log out.** Picking a registered name asks for its password; the right one links this
+  browser's token to the account (other browsers stay logged in). Failed passwords are limited to
+  5 a minute per name and per connection (`RATE_LIMITED`). Log out unlinks this browser and goes
+  back to picking a name. Changing the password (with the old one) logs out every other browser.
+- **What's rated.** Only quick-match games between two **different** registered, logged-in
+  players, including rematches in the matched room (decided when each game starts). If either
+  player's name has no password, the game is casual for both
   (the `/play` page says so). Link games are always casual, so ratings can't be farmed with a
   friend. Wins by line, timeout, resignation and abandonment all count; a game that never
   started doesn't.
@@ -139,7 +147,8 @@ the rights to; the chess sites' own sound files are not bundled.
   **provisional**: shown as `1500?` and listed under "Provisional" on the leaderboard instead
   of being ranked (about 14 games).
 - **Storage.** One SQLite file (Node's built-in `node:sqlite`) behind a `Store` interface
-  (`apps/server/src/store/`), with tables for accounts, linked tokens, ratings and rated games.
+  (`apps/server/src/store/`), with tables for accounts (name, password hash and salt), linked tokens, ratings and rated
+  games. Names in use without a password live only in memory.
   `TTT_DB_PATH` sets the file (default `~/ttt-data/ttt.sqlite`, outside the app and release
   folders). Tables are created and migrated on start. Back it up by copying the file.
 
@@ -166,22 +175,23 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 Accounts, profiles and leaderboards (`SERVER_ERROR` if storage fails; `INVALID_PAYLOAD` for
 malformed payloads):
 
-| Event                     | Payload                                                | Ack (success)                                                  | Errors                                                                                        |
-| ------------------------- | ------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `account:get`             | `{ token }`                                            | `{ ok, account: AccountView \| null }`                         |                                                                                               |
-| `account:claim`           | `{ token, nickname }`                                  | `{ ok, account, recoveryCode }` (code shown once)              | `NICKNAME_INVALID`, `NICKNAME_UNAVAILABLE`, `NICKNAME_TAKEN`, `HAS_ACCOUNT`                   |
-| `account:rename`          | `{ token, nickname }`                                  | `{ ok, account }`                                              | `NO_ACCOUNT`, `RENAME_TOO_SOON`, `NICKNAME_INVALID`, `NICKNAME_UNAVAILABLE`, `NICKNAME_TAKEN` |
-| `account:recover`         | `{ token, code }` (any case, dashes/spaces ignored)    | `{ ok, account }`                                              | `BAD_RECOVERY_CODE`                                                                           |
-| `account:newRecoveryCode` | `{ token }`                                            | `{ ok, recoveryCode }` (old code stops working)                | `NO_ACCOUNT`                                                                                  |
-| `profile:get`             | `{ nickname }` (case-insensitive)                      | `{ ok, profile: PublicProfile }`                               | `PLAYER_NOT_FOUND`                                                                            |
-| `leaderboard:get`         | `{ timeControl, limit? (1–100, 25), offset?, token? }` | `{ ok, timeControl, total, offset, entries, provisional, me }` |                                                                                               |
+| Event                    | Payload                                                | Ack (success)                                                  | Errors                                                                       |
+| ------------------------ | ------------------------------------------------------ | -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `session:hello`          | `{ token, name? }` (on every connect)                  | `{ ok, session: SessionView \| null, nameError }`              | (`nameError`: why the remembered name couldn't be taken back)                |
+| `name:set`               | `{ token, name }`                                      | `{ ok, session }` (a new name while logged in logs out)        | `NICKNAME_INVALID`, `NICKNAME_UNAVAILABLE`, `NAME_REGISTERED`, `NAME_IN_USE` |
+| `account:register`       | `{ token, password }`                                  | `{ ok, session }`                                              | `NO_NAME`, `ALREADY_REGISTERED`, `PASSWORD_TOO_SHORT`, `NAME_REGISTERED`     |
+| `account:login`          | `{ token, name, password }`                            | `{ ok, session }`                                              | `BAD_LOGIN` (unknown name or wrong password), `RATE_LIMITED`                 |
+| `account:logout`         | `{ token }`                                            | `{ ok, session: null }`                                        |                                                                              |
+| `account:changePassword` | `{ token, oldPassword, newPassword }`                  | `{ ok }` (other browsers are logged out)                       | `NOT_REGISTERED`, `BAD_LOGIN`, `PASSWORD_TOO_SHORT`, `RATE_LIMITED`          |
+| `profile:get`            | `{ nickname }` (case-insensitive)                      | `{ ok, profile: PublicProfile }`                               | `PLAYER_NOT_FOUND`                                                           |
+| `leaderboard:get`        | `{ timeControl, limit? (1–100, 25), offset?, token? }` | `{ ok, timeControl, total, offset, entries, provisional, me }` |                                                                              |
 
-`AccountView = { nickname, createdAt, renameAvailableAt: number | null }`. `PublicProfile` has
+`SessionView = { name, registered }`. `PublicProfile` (registered names only) has
 `ratings` per control (`{ rating, rd, provisional, games, wins, losses } | null`) and the last 20
 rated games (`opponent`, `result`, `reason`, `ratingBefore`, `ratingAfter`, `endedAt`). Leaderboard
 `entries` are ranked players (RD ≤ 110) best first with `rank`; `provisional` (first page only)
 lists up to 20 provisional players with `rank: null`; `me` is the caller's own entry when the
-token has an account with games in that control.
+token is logged in with games in that control.
 
 `role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
 spectates.
@@ -206,7 +216,7 @@ spectates.
     remainingMs: number;             // as of turnStartedAt for the mover, else frozen
     movesMade: number;
     pieceCount: number;
-    profile: { nickname: string; rating: number; provisional: boolean } | null; // null = anonymous
+    profile: { name: string; registered: boolean; rating: number | null; provisional: boolean } | null; // null = no name picked; rating only when registered
   }>;
   board: ('X' | 'O' | null)[];       // 9 cells, no placement order
   toMove: 'X' | 'O';

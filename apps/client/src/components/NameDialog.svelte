@@ -85,8 +85,12 @@
   }}
 >
   <form onsubmit={submit} novalidate>
-    <p class="kicker">{mode === 'login' ? 'Log in' : 'Welcome'}</p>
-    <h2 id="name-dialog-title">{mode === 'login' ? 'Log in' : 'Choose a name'}</h2>
+    <p class="kicker">
+      {mode === 'login' ? 'Welcome back' : player.session ? 'Your name' : 'Welcome'}
+    </p>
+    <h2 id="name-dialog-title">
+      {mode === 'login' ? 'Log in' : player.session ? 'Change name' : 'Choose a name'}
+    </h2>
 
     {#if player.session && player.dialogOpen}
       <p class="current">

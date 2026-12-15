@@ -148,6 +148,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     vertical-align: bottom;
+    /* VT323 keeps the name's case (Silkscreen has no lowercase). */
+    font-family: var(--font-term);
+    font-size: 1.3rem;
+    letter-spacing: 0.02em;
+    line-height: 0.6;
     text-transform: none;
   }
 
