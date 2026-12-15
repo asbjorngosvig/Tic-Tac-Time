@@ -144,6 +144,10 @@ pnpm release        # build + assemble release/ (app.js → server.mjs with ALL 
 
 Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
 
+CI runs the same checks on push to `main` and on pull requests (`.github/workflows/ci.yml`, Node 22,
+Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke test that starts
+`release/` without `node_modules` and checks `/healthz`, `/` and a Socket.IO handshake.
+
 ## Conventions
 
 - Strict TypeScript everywhere (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`): use
