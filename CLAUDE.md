@@ -118,10 +118,12 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
   (`MATCH_JOIN_DEADLINE_MS`) is deleted and `queue:noshow {roomId}` is sent to whoever is in it;
   the client sends players back to `/play`, which re-queues them. A room still counting down at
   the deadline is re-checked every `MATCH_RECHECK_MS` (1 s) until it is playing, so a drop-out
-  during that countdown is still called off. At pairing time the matchmaker drops queued tokens
+  during that countdown is still called off, after a `MATCH_REJOIN_GRACE_MS` (5 s) grace period
+  so a refresh doesn't kill the match. `MATCH_JOIN_DEADLINE_MS` lives in `@ttt/shared`. At pairing time the matchmaker drops queued tokens
   that hold a seat in a live game (`onDropped` → `queue:status {queued:false}`; the client
   re-joins and gets `IN_GAME`). The client remembers the last matched room id
-  (`sessionStorage['ttt.lastMatchedRoom']`) so a missing room with that id reads "Match expired".
+  (`sessionStorage['ttt.lastMatchedRoom']`, cleared once it sees that game start) so a missing
+  room with that id reads "Match expired".
 
 ## Commands
 

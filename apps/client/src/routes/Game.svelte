@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    MATCH_JOIN_DEADLINE_MS,
     MAX_PIECES,
     TIME_CONTROLS,
     describeIncrements,
@@ -93,7 +94,8 @@
     <p class="kicker">Quick match</p>
     <h1 class="page-title">Match expired</h1>
     <p>
-      You and your opponent didn't both make it in within 15 seconds, so the game was called off.
+      You and your opponent didn't both make it in within {MATCH_JOIN_DEADLINE_MS / 1000} seconds, so
+      the game was called off.
     </p>
     <div class="actions">
       <button class="btn primary" onclick={() => router.go('/play')}>

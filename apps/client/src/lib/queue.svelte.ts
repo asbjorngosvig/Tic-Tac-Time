@@ -8,6 +8,23 @@ import { timeControlPref } from './timeControl.svelte';
 // Survives a refresh, so a late player still learns the room was a quick match.
 const LAST_MATCH_KEY = 'ttt.lastMatchedRoom';
 
+function readLastMatch(): string | null {
+  try {
+    return sessionStorage.getItem(LAST_MATCH_KEY);
+  } catch {
+    return null; // storage blocked (e.g. some private modes)
+  }
+}
+
+function writeLastMatch(roomId: string | null): void {
+  try {
+    if (roomId === null) sessionStorage.removeItem(LAST_MATCH_KEY);
+    else sessionStorage.setItem(LAST_MATCH_KEY, roomId);
+  } catch {
+    /* storage blocked: the in-memory value still works for this page */
+  }
+}
+
 /** Client side of the quick-match queue. The server pairs players; this only follows along. */
 class QueueStore {
   /** We want to be in the queue (survives reconnects until matched or cancelled). */
@@ -19,10 +36,26 @@ class QueueStore {
   error = $state<string | null>(null);
   /** Shown on the search screen after a matched opponent failed to turn up. */
   notice = $state<string | null>(null);
-  /** The last room the queue put us in. A missing room with this id was a match that expired. */
-  lastMatched = $state<string | null>(sessionStorage.getItem(LAST_MATCH_KEY));
+  /**
+   * The last room the queue put us in, until we see its game start. A missing room with this id
+   * was a match that expired before both players made it in.
+   */
+  lastMatched = $state<string | null>(readLastMatch());
 
   constructor() {
+    // Once the matched game has started, a later "not found" (e.g. swept for inactivity) is an
+    // ordinary missing room, not a match that expired.
+    $effect.root(() => {
+      $effect(() => {
+        const s = room.snapshot;
+        if (!s || s.roomId !== this.lastMatched) return;
+        // Not on countdown: a room can still be called off after its countdown started.
+        if (s.phase === 'playing' || s.phase === 'ended' || s.gameNumber > 0) {
+          this.lastMatched = null;
+          writeLastMatch(null);
+        }
+      });
+    });
     socket.on('connect', () => {
       if (this.searching) void this.send();
     });
@@ -42,7 +75,7 @@ class QueueStore {
       if (!this.searching) return;
       this.reset();
       this.lastMatched = roomId;
-      sessionStorage.setItem(LAST_MATCH_KEY, roomId);
+      writeLastMatch(roomId);
       router.go(`/game/${roomId}`);
     });
   }
