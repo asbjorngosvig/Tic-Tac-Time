@@ -1,8 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { TIME_CONTROLS } from '@ttt/shared';
   import Piece from '../components/Piece.svelte';
+  import PixelArrow from '../components/PixelArrow.svelte';
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import RatedNote from '../components/RatedNote.svelte';
+  import { pixelPath, pixelWidth, PIXEL_ROWS } from '../lib/pixelFont';
   import { queue } from '../lib/queue.svelte';
   import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
@@ -19,139 +22,273 @@
     };
   });
 
-  const elapsed = $derived.by(() => {
-    const s = Math.max(0, Math.floor((now - (queue.startedAt ?? now)) / 1000));
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  });
-
+  const elapsedSec = $derived(Math.max(0, Math.floor((now - (queue.startedAt ?? now)) / 1000)));
+  const elapsed = $derived(
+    `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`,
+  );
   const others = $derived(queue.waiting === null ? null : Math.max(0, queue.waiting - 1));
+  const tcName = $derived(TIME_CONTROLS[queue.timeControl].name);
+
+  const offline = $derived(!room.connected);
+  // The scanner runs only while a search is really in flight.
+  const scanning = $derived(queue.searching && !offline);
+
+  /** LCD digits as one SVG path (the same bitmap font as the game clocks). */
+  function lcd(text: string): { d: string; w: number } {
+    return { d: pixelPath(text), w: pixelWidth(text) };
+  }
+
+  const elapsedLcd = $derived(lcd(queue.searching ? elapsed : '0:00'));
+  const othersLcd = $derived(lcd(others === null || !queue.searching ? '..' : String(others)));
 
   function cancel(): void {
     queue.leave();
     router.go('/');
   }
+
+  function retry(): void {
+    queue.join();
+  }
 </script>
 
-<section class="queue">
-  <p class="caps">Quick match</p>
-  <h1>Finding an opponent</h1>
+<section class="page queue">
+  <p class="kicker">Quick match</p>
+  <h1 class="page-title">
+    {#if queue.error}Search stopped{:else}Finding<br />opponent{/if}
+  </h1>
 
-  <div class="dial" aria-hidden="true">
-    <span class="mark x"><Piece mark="X" /></span>
-    <span class="dots"><i></i><i></i><i></i></span>
-    <span class="mark o"><Piece mark="O" /></span>
+  <!-- A chess-clock case reading out the search: how long, and how many others are looking. -->
+  <div class="case" class:idle={!scanning}>
+    <div class="faces">
+      <div class="face">
+        <span class="lbl">Waiting</span>
+        <span class="window">
+          <svg
+            class="digits"
+            viewBox="-1 -1 {elapsedLcd.w + 2} {PIXEL_ROWS + 2}"
+            shape-rendering="crispEdges"
+            aria-hidden="true"
+          >
+            <path d={elapsedLcd.d} />
+          </svg>
+          <span class="sr-only">{elapsed}</span>
+        </span>
+      </div>
+      <div class="face">
+        <span class="lbl">Others</span>
+        <span class="window">
+          <svg
+            class="digits"
+            viewBox="-1 -1 {othersLcd.w + 2} {PIXEL_ROWS + 2}"
+            shape-rendering="crispEdges"
+            aria-hidden="true"
+          >
+            <path d={othersLcd.d} />
+          </svg>
+          <span class="sr-only">
+            {others === null ? 'unknown' : `${others} other ${others === 1 ? 'player' : 'players'}`}
+            searching {tcName}
+          </span>
+        </span>
+      </div>
+    </div>
+
+    <div class="scanner" aria-hidden="true">
+      <span class="mark x"><Piece mark="X" /></span>
+      <span class="track">
+        {#each { length: 9 } as _, i (i)}<i></i>{/each}
+        <b class="blip"></b>
+      </span>
+      <span class="mark o"><Piece mark="O" /></span>
+    </div>
   </div>
 
   <TimeControlPicker bind:value={queue.timeControl} />
   <RatedNote timeControl={queue.timeControl} />
 
-  <dl>
-    <div>
-      <dt class="caps">Waiting</dt>
-      <dd class="tabular">{elapsed}</dd>
-    </div>
-    <div>
-      <dt class="caps">Also searching</dt>
-      <dd class="tabular">{others ?? '—'}</dd>
-    </div>
-  </dl>
-
-  <!-- Only the status text is live; the ticking counters above would be announced every second. -->
-  <div aria-live="polite">
+  <!-- Only the status note is live; the ticking counters would be announced every second. -->
+  <div class="status" aria-live="polite">
     {#if queue.error}
       <p class="note error">{queue.error}</p>
-    {:else if !room.connected}
-      <p class="note">Reconnecting… you'll stay in the queue.</p>
+    {:else if offline}
+      <p class="note warn"><span class="blink">Reconnecting…</span> You stay in the queue.</p>
     {:else}
       {#if queue.notice}
         <p class="note notice">{queue.notice}</p>
       {/if}
       <p class="note">
-        You'll be paired with the next player who searches the same time control. The game opens by
-        itself.
+        You'll play the next person who searches {tcName}. The game opens by itself.
       </p>
     {/if}
   </div>
 
-  <button class="btn" onclick={cancel}>{queue.error ? 'Back' : 'Cancel'}</button>
+  <div class="actions">
+    {#if queue.error}
+      <button class="btn primary big" onclick={retry}
+        ><PixelArrow /><span>Search again</span></button
+      >
+      <button class="btn" onclick={cancel}>Back to start</button>
+    {:else}
+      <button class="btn primary big" onclick={cancel}>Cancel</button>
+    {/if}
+  </div>
 </section>
 
 <style>
   .queue {
-    max-width: 30rem;
-    padding: 3.5rem 0 2rem;
+    max-width: 34rem;
   }
 
-  .caps {
-    margin: 0 0 0.75rem;
+  .page-title {
+    margin: 0.75rem 0 1.75rem;
   }
 
-  h1 {
-    font-size: clamp(2.2rem, 7vw, 3.4rem);
-    font-weight: 900;
+  /* ---------- The case (same build as the game's clock case) ---------- */
+
+  .case {
+    --c: var(--a-amber);
+    display: grid;
+    gap: 14px;
+    margin: 0 0 2rem;
+    padding: 12px 12px 18px;
+    color: var(--a-case-text);
+    background: var(--a-case);
+    border: 3px solid var(--a-outline);
+    box-shadow:
+      inset 0 3px 0 var(--a-case-hi),
+      inset 0 -6px 0 var(--a-case-lo),
+      var(--shadow);
+  }
+
+  .faces {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+
+  .face {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .lbl {
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    margin: 0 0 1.75rem;
+    line-height: 1;
   }
 
-  .dial {
+  .window {
+    display: block;
+    background: var(--a-lcd-live);
+    border: 3px solid var(--a-outline);
+    padding: 0.5rem 0.6rem;
+  }
+
+  .idle .window {
+    background: var(--a-lcd);
+  }
+
+  .digits {
+    display: block;
+    height: 2.6rem;
+    max-width: 100%;
+    margin-left: auto;
+    fill: var(--a-lcd-ink);
+  }
+
+  /* ---------- Scanner: a blip sweeps between X and O while searching ---------- */
+
+  .scanner {
     display: flex;
     align-items: center;
-    gap: 1rem;
-    margin-bottom: 1.75rem;
+    justify-content: center;
+    gap: 12px;
   }
 
-  .mark :global(.piece) {
-    width: 2.4rem;
-    height: 2.4rem;
+  .mark {
+    width: 2rem;
+    height: 2rem;
+    flex: none;
   }
 
-  .dots {
+  .mark.x {
+    --x: var(--a-x-bright);
+  }
+
+  .mark.o {
+    --o: var(--a-o-bright);
+  }
+
+  /* 9 cells of 16px with 4px gaps: the blip moves 20px a step, 8 steps end to end. */
+  .track {
+    position: relative;
     display: flex;
-    gap: 0.45rem;
+    gap: 4px;
   }
 
-  .dots i {
-    width: 0.5rem;
-    height: 0.5rem;
-    background: var(--text);
-    animation: blink 1.2s infinite ease-in-out;
+  .track i {
+    width: 16px;
+    height: 16px;
+    background: var(--a-case-lo);
+    border: 2px solid var(--a-outline);
   }
 
-  .dots i:nth-child(2) {
-    animation-delay: 0.2s;
+  .blip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 16px;
+    height: 16px;
+    background: var(--c);
+    border: 2px solid var(--a-outline);
+    animation: sweep 1.6s steps(8, jump-none) infinite alternate;
   }
 
-  .dots i:nth-child(3) {
-    animation-delay: 0.4s;
+  .idle .blip {
+    animation: none;
+    left: 80px;
+    background: var(--a-case-hi);
   }
 
-  dl {
-    display: flex;
-    gap: 2.5rem;
-    margin: 0 0 1.25rem;
-    padding: 0.9rem 0;
-    border-top: 2px solid var(--text);
-    border-bottom: 1px solid var(--rule);
+  @keyframes sweep {
+    to {
+      translate: 160px 0;
+    }
   }
 
-  dt {
-    margin: 0 0 0.25rem;
-    color: var(--muted);
-  }
+  /* ---------- Status and actions ---------- */
 
-  dd {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 1.8rem;
-    font-weight: 600;
+  .status {
+    min-height: 3.5rem;
   }
 
   .note {
-    margin: 0 0 1.5rem;
-    color: var(--muted);
+    margin: 0 0 0.75rem;
+    max-width: 34ch;
+  }
+
+  .notice,
+  .warn,
+  .error {
+    font-family: var(--font-pixel);
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    line-height: 1.5;
+    text-transform: uppercase;
+  }
+
+  .notice::before,
+  .error::before {
+    content: '! ';
   }
 
   .notice {
+    padding: 0.5rem 0.65rem;
+    border: 2px solid var(--live-strong);
     color: var(--text);
   }
 
@@ -159,20 +296,18 @@
     color: var(--danger);
   }
 
-  @keyframes blink {
-    0%,
-    100% {
-      opacity: 0.2;
-    }
-    50% {
-      opacity: 1;
-    }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.25rem 1.5rem;
+    margin-top: 1.25rem;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .dots i {
+    .blip {
       animation: none;
-      opacity: 0.6;
+      left: 80px;
     }
   }
 </style>

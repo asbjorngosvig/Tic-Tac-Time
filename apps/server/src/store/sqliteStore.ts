@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import { nicknameKey, type TimeControlId } from '@ttt/shared';
 import type { AccountRow, BoardRow, GameRow, RatedGameInput, RatingRow, Store } from './store.js';
 
@@ -56,6 +57,16 @@ const MIGRATIONS: string[] = [
   `,
 ];
 
+// Loaded with require() when first used, not with a static import: a bundler would hoist a static
+// import to the top of the bundle, and node:sqlite would print its ExperimentalWarning before
+// quietSqlite.ts can filter it.
+let DatabaseSync: typeof DatabaseSyncType | undefined;
+function loadSqlite(): typeof DatabaseSyncType {
+  DatabaseSync ??= (createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite'))
+    .DatabaseSync;
+  return DatabaseSync;
+}
+
 /** Leaderboard order; also the tie-break for ranks. */
 const BOARD_ORDER = 'r.rating DESC, r.games DESC, r.account_id ASC';
 
@@ -85,7 +96,7 @@ const toBoard = (r: Row): BoardRow => ({ ...toRating(r), nickname: String(r.nick
 /** Opens (creating and migrating if needed) a SQLite database; ':memory:' for tests. */
 export function openSqliteStore(path: string): Store {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
+  const db = new (loadSqlite())(path);
   db.exec('PRAGMA foreign_keys = ON');
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
   migrate(db);
@@ -300,7 +311,7 @@ export function openSqliteStore(path: string): Store {
   return store;
 }
 
-function migrate(db: DatabaseSync): void {
+function migrate(db: DatabaseSyncType): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
   for (let v = row.user_version; v < MIGRATIONS.length; v++) {
     db.exec('BEGIN');
