@@ -186,7 +186,7 @@
             <PixelArrow /><span>Find opponent</span>
           </a>
         </CreateGame>
-        <p class="hint">Start a game to get a link for a friend, or find whoever is searching.</p>
+        <p class="hint">Create a game to get a link for a friend, or find whoever is searching.</p>
       </div>
 
       <nav class="chips" aria-label="More">

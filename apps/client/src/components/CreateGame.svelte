@@ -19,7 +19,7 @@
       const id = await createRoom(timeControlPref.value);
       router.go(`/game/${id}`);
     } catch {
-      error = "Couldn't reach the server. Give it a second and press start again.";
+      error = "Couldn't reach the server. Give it a second and try again.";
     } finally {
       busy = false;
     }
@@ -30,7 +30,7 @@
 <div class="actions">
   <button class="btn primary" class:big={size === 'big'} onclick={create} disabled={busy}>
     <PixelArrow />
-    <span>{busy ? 'Loading…' : 'Start a game'}</span>
+    <span>{busy ? 'Loading…' : 'Create a game'}</span>
   </button>
   {@render children?.()}
 </div>

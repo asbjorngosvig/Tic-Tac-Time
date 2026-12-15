@@ -195,7 +195,7 @@ reconnect after a refresh, spectators).
 
 Quick match (`/play`) is built and verified in a browser (two players queue → same game →
 starts; Cancel; no-show → back to searching; late arrival → "Match expired"). The front page has
-a **Find opponent** button next to Start a game (both share the picker's time control), and
+a **Find opponent** button next to Create a game (both share the picker's time control), and
 `/play` uses the pixel-arcade design (clock-case readout, scanner animation, status note).
 
 The whole client uses the pixel-arcade design (front page, header, game, rules, reserved pages).
