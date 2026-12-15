@@ -20,7 +20,6 @@ import {
   type Snapshot,
   type TimeControl,
   type TimeControlId,
-  isProvisional,
 } from '@ttt/shared';
 import type { Clock, TimerHandle } from './clock.js';
 
@@ -61,9 +60,8 @@ export interface SeatProfile {
   /** null = an unregistered name (no rating, never rated). */
   accountId: number | null;
   nickname: string;
-  /** Rating and deviation in the room's time control (unused when unregistered). */
+  /** Elo in the room's time control (unused when unregistered). */
   rating: number;
-  rd: number;
 }
 
 export interface EndedGame {
@@ -420,8 +418,7 @@ export class Room {
       const profile: PlayerProfileView | null = prof && {
         name: prof.nickname,
         registered,
-        rating: registered ? Math.round(prof.rating) : null,
-        provisional: registered && isProvisional(prof.rd),
+        rating: registered ? prof.rating : null,
       };
       return {
         seat,

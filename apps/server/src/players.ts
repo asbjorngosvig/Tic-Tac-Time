@@ -1,11 +1,9 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
-  GLICKO2_DEFAULT,
-  PROVISIONAL_RD,
+  ELO_START,
   PASSWORD_MIN,
   TIME_CONTROL_IDS,
-  isProvisional,
   nicknameKey,
   nicknameProblem,
   other,
@@ -14,7 +12,6 @@ import {
   type HelloAck,
   type SessionAck,
   type SessionView,
-  type Glicko2Rating,
   type LeaderboardEntry,
   type LeaderboardPage,
   type PublicProfile,
@@ -30,7 +27,6 @@ import type { AccountRow, BoardRow, PasswordHash, RatingRow, Store } from './sto
 
 export const RECENT_GAMES = 20;
 export const DEFAULT_LEADERBOARD_LIMIT = 25;
-export const PROVISIONAL_LIST_LIMIT = 20;
 
 /** SHA-256 hex. Fine for session tokens: they are long random values (unlike passwords). */
 export const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -66,9 +62,7 @@ export async function verifyPassword(
 }
 
 const ratingView = (r: RatingRow): RatingView => ({
-  rating: Math.round(r.rating),
-  rd: Math.round(r.rd),
-  provisional: isProvisional(r.rd),
+  rating: r.rating,
   games: r.games,
   wins: r.wins,
   losses: r.losses,
@@ -258,8 +252,8 @@ export class PlayerService {
         opponent: won ? g.loserNickname : g.winnerNickname,
         result: won ? 'win' : 'loss',
         reason: g.reason,
-        ratingBefore: Math.round(me.before.rating),
-        ratingAfter: Math.round(me.after.rating),
+        ratingBefore: me.before,
+        ratingAfter: me.after,
         endedAt: g.endedAt,
       };
     });
@@ -275,19 +269,12 @@ export class PlayerService {
     offset = 0,
     token?: string,
   ): Promise<Ack<LeaderboardPage>> {
-    const maxRd = PROVISIONAL_RD;
-    const { total, rows } = await this.store.leaderboard(tc, { maxRd, limit, offset });
-    const provisional =
-      offset === 0
-        ? (await this.store.provisionalBoard(tc, { maxRd, limit: PROVISIONAL_LIST_LIMIT })).map(
-            (r) => entry(r, null),
-          )
-        : [];
+    const { total, rows } = await this.store.leaderboard(tc, { limit, offset });
     let me: LeaderboardEntry | null = null;
     const a = token ? await this.accountOf(token) : null;
     const mine = a && (await this.store.rating(a.id, tc));
     if (a && mine) {
-      me = entry({ ...mine, nickname: a.nickname }, await this.store.rankOf(a.id, tc, maxRd));
+      me = entry({ ...mine, nickname: a.nickname }, await this.store.rankOf(a.id, tc));
     }
     return {
       ok: true,
@@ -295,7 +282,6 @@ export class PlayerService {
       total,
       offset,
       entries: rows.map((r, i) => entry(r, offset + i + 1)),
-      provisional,
       me,
     };
   }
@@ -309,11 +295,10 @@ export class PlayerService {
     const a = await this.accountOf(token);
     if (!a) {
       const name = this.names.nameOf(token);
-      return name ? { accountId: null, nickname: name, rating: 0, rd: 0 } : null;
+      return name ? { accountId: null, nickname: name, rating: 0 } : null;
     }
     const r = await this.store.rating(a.id, tc);
-    const { rating, rd } = r ?? GLICKO2_DEFAULT;
-    return { accountId: a.id, nickname: a.nickname, rating, rd };
+    return { accountId: a.id, nickname: a.nickname, rating: r?.rating ?? ELO_START };
   }
 
   /** Looks up who sits in `seat` and shows it in the room (fire and forget). */
@@ -350,10 +335,8 @@ export class PlayerService {
     const wId = w.profile.accountId;
     const lId = l.profile.accountId;
     // Read the stored ratings, not the room's copy: they may have changed in another room.
-    const current = async (accountId: number): Promise<Glicko2Rating> => {
-      const r = await this.store.rating(accountId, game.timeControl);
-      return r ? { rating: r.rating, rd: r.rd, vol: r.vol } : { ...GLICKO2_DEFAULT };
-    };
+    const current = async (accountId: number): Promise<number> =>
+      (await this.store.rating(accountId, game.timeControl))?.rating ?? ELO_START;
     const wBefore = await current(wId);
     const lBefore = await current(lId);
     const after = rateGame(wBefore, lBefore);
@@ -366,16 +349,12 @@ export class PlayerService {
       winner: { accountId: wId, before: wBefore, after: after.winner },
       loser: { accountId: lId, before: lBefore, after: after.loser },
     });
-    const change = (before: Glicko2Rating, next: Glicko2Rating) => ({
-      before: Math.round(before.rating),
-      after: Math.round(next.rating),
-    });
     const byMark = {
-      [winMark]: change(wBefore, after.winner),
-      [other(winMark)]: change(lBefore, after.loser),
+      [winMark]: { before: wBefore, after: after.winner },
+      [other(winMark)]: { before: lBefore, after: after.loser },
     } as Record<typeof winMark, { before: number; after: number }>;
     room.setRatingChange(game.gameNumber, byMark);
-    room.setProfile(w.seat, { ...w.profile, rating: after.winner.rating, rd: after.winner.rd });
-    room.setProfile(l.seat, { ...l.profile, rating: after.loser.rating, rd: after.loser.rd });
+    room.setProfile(w.seat, { ...w.profile, rating: after.winner });
+    room.setProfile(l.seat, { ...l.profile, rating: after.loser });
   }
 }

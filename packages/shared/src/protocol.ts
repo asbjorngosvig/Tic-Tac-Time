@@ -86,9 +86,8 @@ export type Phase = 'waiting' | 'countdown' | 'playing' | 'ended';
 export interface PlayerProfileView {
   name: string;
   registered: boolean;
-  /** Rating in the room's time control (rounded); null for unregistered names. */
+  /** Elo in the room's time control; null for unregistered names. */
   rating: number | null;
-  provisional: boolean;
 }
 
 export interface PlayerView {
@@ -154,9 +153,8 @@ export interface SessionView {
 }
 
 export interface RatingView {
+  /** Elo (starts at 500). */
   rating: number;
-  rd: number;
-  provisional: boolean;
   games: number;
   wins: number;
   losses: number;
@@ -184,19 +182,17 @@ export interface PublicProfile {
 }
 
 export interface LeaderboardEntry extends RatingView {
-  /** Position among ranked (non-provisional) players; null for provisional ones. */
+  /** Position on the leaderboard (1 = best); null if not on it. */
   rank: number | null;
   nickname: string;
 }
 
 export interface LeaderboardPage {
   timeControl: TimeControlId;
-  /** Ranked players: RD ≤ PROVISIONAL_RD. */
+  /** Registered players with at least one rated game in this control. */
   total: number;
   offset: number;
   entries: LeaderboardEntry[];
-  /** Players still provisional in this control (top by rating, unranked). First page only. */
-  provisional: LeaderboardEntry[];
   /** The caller's standing, if they sent a token with an account and have played this control. */
   me: LeaderboardEntry | null;
 }

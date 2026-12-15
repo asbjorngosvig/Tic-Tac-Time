@@ -42,8 +42,8 @@ packages/shared/src/
   protocol.ts   zod schemas for client→server payloads (timeControlIdSchema, account/profile/
                 leaderboard schemas), Snapshot/PlayerView types, account views, ErrorCode,
                 typed ClientToServerEvents / ServerToClientEvents
-  glicko2.ts    Glicko-2 (updateGlicko2, rateGame = one game per rating period, RD kept in
-                [MIN_RD 45, MAX_RD 350]), PROVISIONAL_RD 110, isProvisional, formatRating ("1500?")
+  elo.ts        basic Elo: ELO_START 500, ELO_K 32, ELO_FLOOR 100, expectedScore, eloUpdate,
+                rateGame(winner, loser) → whole-number ratings
   account.ts    name rules (NICKNAME_RE, nicknameProblem: length/chars/reserved+blocklist,
                 nicknameKey = lowercase), PASSWORD_MIN 8 / PASSWORD_MAX, NAME_GRACE_MS (5 min),
                 LOGIN_MAX_FAILURES 5 per LOGIN_WINDOW_MS (1 min)
@@ -93,7 +93,7 @@ apps/client/src/
                 incrementForMove), Profile (/profile: unregistered → add-a-password form + Log in;
                 registered → own profile + change password + log out; /profile/:name: anyone
                 registered),
-                Leaderboards (tabs per control, ranked + provisional tables, own row
+                Leaderboards (tabs per control, one ranked table, own row
                 highlighted), Reserved (404 only),
                 Game (clock case, board, scoresheet, resign, invite), Queue (/play: searching
                 screen, elapsed time, players searching, Cancel)
@@ -187,11 +187,12 @@ Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
   token. No recovery codes and no reset: a forgotten password means a lost account. The server
   stores scrypt hashes with per-account salts and SHA-256 hashes of tokens, never raw values,
   and never logs or returns passwords. Seat profiles refresh when a session changes.
-- **Ratings:** Glicko-2 per time control, rating 1500 / RD 350 / vol 0.06 / τ 0.5, one game =
-  one rating period, RD clamped to [45, 350]. A game is rated only in a `matched` (quick-match)
+- **Ratings:** basic Elo per time control: start 500, K = 32 for everyone, rounded to whole
+  numbers, floor 100 (equal ratings → ±16). A game is rated only in a `matched` (quick-match)
   room with two **different** registered, logged-in players seated, decided when each game starts (rematches
-  included). An opponent without a password → unrated for both. Link games are never rated. Provisional
-  while RD > 110 ("1500?", not ranked; ~14 games). Each rated game is stored with both players'
+  included). An opponent without a password → unrated for both. Link games are never rated. The leaderboard
+  ranks every registered player with at least one rated game in that control (no provisional
+  state). Each rated game is stored with both players'
   before/after ratings.
 - **Storage:** `Store` interface (async, so MySQL can replace it); the SQLite file is at
   `TTT_DB_PATH`, default `~/ttt-data/ttt.sqlite` (outside any deploy folder; Docker uses
@@ -265,9 +266,10 @@ The whole client uses the pixel-arcade design (front page, header, game, rules, 
 Time controls (Bullet / Standard / Rapid) are built and verified in a browser: picker on create
 and `/play`, bullet and rapid games, a bullet queue match, and no cross-control matching.
 
-Accounts, Glicko-2 ratings and leaderboards are built and verified in a browser. Names work
+Accounts, Elo ratings and leaderboards are built and verified in a browser. Names work
 like a chat room: the name dialog on first visit, a name in use refused on a second origin,
 both names on the clock faces in a casual quick match, both players adding a password, a rated
-bullet match (1662?/1338? on the faces), a wrong then right password logging in on a third
+bullet match (500 → 516 / 484 on the faces, "−16 · opponent +16" on the result card, both
+ranked on the leaderboard), a wrong then right password logging in on a third
 origin with the saved stats, and logging out back to the name dialog. The release
 bundle runs without node_modules and creates the DB at the default path. Out of scope: chat.

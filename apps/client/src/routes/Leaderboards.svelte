@@ -1,9 +1,8 @@
 <script lang="ts">
   import {
-    PROVISIONAL_RD,
+    ELO_START,
     TIME_CONTROLS,
     TIME_CONTROL_IDS,
-    formatRating,
     timeControlLabel,
     type LeaderboardEntry,
     type LeaderboardPage,
@@ -67,14 +66,13 @@
   const pages = $derived(page ? Math.max(1, Math.ceil(page.total / PAGE)) : 1);
 </script>
 
-{#snippet table(rows: LeaderboardEntry[], ranked: boolean, caption: string)}
+{#snippet table(rows: LeaderboardEntry[], caption: string)}
   <div class="scroll">
     <table class="board">
       <caption class="sr-only">{caption}</caption>
       <thead>
         <tr>
-          <th class="caps rank" scope="col">{ranked ? '#' : ''}<span class="sr-only">Rank</span></th
-          >
+          <th class="caps rank" scope="col">#<span class="sr-only">Rank</span></th>
           <th class="caps" scope="col">Player</th>
           <th class="caps num" scope="col">Rating</th>
           <th class="caps num" scope="col">Won–lost</th>
@@ -88,7 +86,7 @@
               <a href="/profile/{e.nickname}" onclick={router.link}>{e.nickname}</a>
               {#if isMe(e)}<span class="you">You</span>{/if}
             </td>
-            <td class="num tabular">{formatRating(e.rating, e.provisional)}</td>
+            <td class="num tabular">{e.rating}</td>
             <td class="num tabular">{e.wins}–{e.losses}</td>
           </tr>
         {/each}
@@ -103,7 +101,9 @@
   >
   <p class="kicker">Hall of fame</p>
   <h1 class="page-title">Leaderboards</h1>
-  <p class="lede">Rated quick matches only, one table per time control.</p>
+  <p class="lede">
+    Elo from rated quick matches, one table per time control. Everyone starts at {ELO_START}.
+  </p>
 
   <div class="tabs" role="tablist" aria-label="Time control">
     {#each TIME_CONTROL_IDS as id, i (id)}
@@ -134,13 +134,8 @@
     {:else}
       {#if page.me}
         <p class="mine" role="status">
-          {#if page.me.rank}
-            You're <strong>#{page.me.rank}</strong> in {TIME_CONTROLS[tc].name} at
-            {formatRating(page.me.rating, false)}.
-          {:else}
-            You're provisional in {TIME_CONTROLS[tc].name} ({formatRating(page.me.rating, true)}): a
-            few more rated games and you'll be ranked.
-          {/if}
+          You're <strong>#{page.me.rank}</strong> in {TIME_CONTROLS[tc].name} at
+          {page.me.rating}.
         </p>
       {:else if player.loaded && !player.session?.registered}
         <p class="mine">
@@ -149,14 +144,13 @@
         </p>
       {/if}
 
-      <h2 class="caps section-title">Ranked</h2>
       {#if page.total === 0}
         <p class="empty">
-          Nobody is ranked in {TIME_CONTROLS[tc].name} yet. Players appear here once their rating settles
-          (deviation {PROVISIONAL_RD} or less), which takes about fifteen rated games.
+          No rated {TIME_CONTROLS[tc].name} games yet.
+          <a href="/play" onclick={router.link}>Find an opponent</a> and be the first.
         </p>
       {:else}
-        {@render table(page.entries, true, `${TIME_CONTROLS[tc].name} rankings`)}
+        {@render table(page.entries, `${TIME_CONTROLS[tc].name} rankings`)}
         {#if pages > 1}
           <nav class="pager" aria-label="Pages">
             <button class="btn" disabled={offset === 0} onclick={() => (offset -= PAGE)}
@@ -169,21 +163,6 @@
               onclick={() => (offset += PAGE)}>Next</button
             >
           </nav>
-        {/if}
-      {/if}
-
-      {#if offset === 0}
-        <h2 class="caps section-title">Provisional</h2>
-        {#if page.provisional.length === 0}
-          <p class="empty">
-            No provisional players either: no rated {TIME_CONTROLS[tc].name} games have been played.
-            <a href="/play" onclick={router.link}>Find an opponent</a> and be the first.
-          </p>
-        {:else}
-          <p class="empty">
-            Still settling: shown with a “?”, unranked. Top {page.provisional.length} by rating.
-          </p>
-          {@render table(page.provisional, false, `${TIME_CONTROLS[tc].name} provisional players`)}
         {/if}
       {/if}
     {/if}
@@ -257,17 +236,6 @@
     border: 3px solid var(--live-strong);
     background: color-mix(in srgb, var(--live) 22%, transparent);
     max-width: 44rem;
-  }
-
-  .section-title {
-    color: var(--text);
-    padding-bottom: 0.5rem;
-    margin: 0 0 0.75rem;
-    border-bottom: 3px solid var(--text);
-  }
-
-  .section-title:not(:first-child) {
-    margin-top: 2.5rem;
   }
 
   .empty {

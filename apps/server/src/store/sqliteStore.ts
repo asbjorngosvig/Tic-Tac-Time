@@ -106,6 +106,39 @@ const MIGRATIONS: string[] = [
   CREATE INDEX games_winner ON games(winner_id, ended_at DESC);
   CREATE INDEX games_loser ON games(loser_id, ended_at DESC);
   `,
+  // v3: basic Elo (whole numbers, start 500) replaces Glicko-2. Ratings and games start over;
+  // accounts are kept.
+  `
+  DROP TABLE games;
+  DROP TABLE ratings;
+  CREATE TABLE ratings (
+    account_id   INTEGER NOT NULL REFERENCES accounts(id),
+    time_control TEXT NOT NULL,
+    rating       INTEGER NOT NULL,
+    games        INTEGER NOT NULL,
+    wins         INTEGER NOT NULL,
+    losses       INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (account_id, time_control)
+  );
+  CREATE INDEX ratings_board ON ratings(time_control, rating DESC);
+  CREATE TABLE games (
+    id            INTEGER PRIMARY KEY,
+    time_control  TEXT NOT NULL,
+    room_id       TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    started_at    INTEGER NOT NULL,
+    ended_at      INTEGER NOT NULL,
+    winner_id     INTEGER NOT NULL REFERENCES accounts(id),
+    loser_id      INTEGER NOT NULL REFERENCES accounts(id),
+    winner_before INTEGER NOT NULL,
+    winner_after  INTEGER NOT NULL,
+    loser_before  INTEGER NOT NULL,
+    loser_after   INTEGER NOT NULL
+  );
+  CREATE INDEX games_winner ON games(winner_id, ended_at DESC);
+  CREATE INDEX games_loser ON games(loser_id, ended_at DESC);
+  `,
 ];
 
 // Loaded with require() when first used, not with a static import: a bundler would hoist a static
@@ -133,8 +166,6 @@ const toRating = (r: Row): RatingRow => ({
   accountId: Number(r.account_id),
   timeControl: r.time_control as TimeControlId,
   rating: Number(r.rating),
-  rd: Number(r.rd),
-  vol: Number(r.vol),
   games: Number(r.games),
   wins: Number(r.wins),
   losses: Number(r.losses),
@@ -200,10 +231,10 @@ export function openSqliteStore(path: string): Store {
     ratings: q('SELECT * FROM ratings WHERE account_id = ?'),
     upsertRating: q(
       `INSERT INTO ratings
-         (account_id, time_control, rating, rd, vol, games, wins, losses, updated_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
+         (account_id, time_control, rating, games, wins, losses, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?, ?)
        ON CONFLICT(account_id, time_control) DO UPDATE SET
-         rating = excluded.rating, rd = excluded.rd, vol = excluded.vol,
+         rating = excluded.rating,
          games = games + 1, wins = wins + excluded.wins, losses = losses + excluded.losses,
          updated_at = excluded.updated_at`,
     ),
@@ -223,23 +254,16 @@ export function openSqliteStore(path: string): Store {
          ORDER BY ended_at DESC, id DESC LIMIT ?)
        ORDER BY g.ended_at DESC, g.id DESC`,
     ),
-    boardCount: q<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM ratings WHERE time_control = ? AND rd <= ?',
-    ),
+    boardCount: q<{ n: number }>('SELECT COUNT(*) AS n FROM ratings WHERE time_control = ?'),
     board: q(
       `SELECT r.*, a.nickname FROM ratings r JOIN accounts a ON a.id = r.account_id
-       WHERE r.time_control = ? AND r.rd <= ?
+       WHERE r.time_control = ?
        ORDER BY ${BOARD_ORDER} LIMIT ? OFFSET ?`,
-    ),
-    provisional: q(
-      `SELECT r.*, a.nickname FROM ratings r JOIN accounts a ON a.id = r.account_id
-       WHERE r.time_control = ? AND r.rd > ?
-       ORDER BY ${BOARD_ORDER} LIMIT ?`,
     ),
     rank: q<{ rank: number }>(
       `SELECT rank FROM (
          SELECT r.account_id, ROW_NUMBER() OVER (ORDER BY ${BOARD_ORDER}) AS rank
-         FROM ratings r WHERE r.time_control = ? AND r.rd <= ?)
+         FROM ratings r WHERE r.time_control = ?)
        WHERE account_id = ?`,
     ),
   };
@@ -303,16 +327,7 @@ export function openSqliteStore(path: string): Store {
           [g.winner, 1],
           [g.loser, 0],
         ] as const) {
-          s.upsertRating.run(
-            side.accountId,
-            g.timeControl,
-            side.after.rating,
-            side.after.rd,
-            side.after.vol,
-            won,
-            1 - won,
-            g.endedAt,
-          );
+          s.upsertRating.run(side.accountId, g.timeControl, side.after, won, 1 - won, g.endedAt);
         }
         const res = s.insertGame.run(
           g.timeControl,
@@ -322,10 +337,10 @@ export function openSqliteStore(path: string): Store {
           g.endedAt,
           g.winner.accountId,
           g.loser.accountId,
-          JSON.stringify(g.winner.before),
-          JSON.stringify(g.winner.after),
-          JSON.stringify(g.loser.before),
-          JSON.stringify(g.loser.after),
+          g.winner.before,
+          g.winner.after,
+          g.loser.before,
+          g.loser.after,
         );
         return Number(res.lastInsertRowid);
       }),
@@ -339,25 +354,23 @@ export function openSqliteStore(path: string): Store {
         endedAt: Number(r.ended_at),
         winner: {
           accountId: Number(r.winner_id),
-          before: JSON.parse(String(r.winner_before)),
-          after: JSON.parse(String(r.winner_after)),
+          before: Number(r.winner_before),
+          after: Number(r.winner_after),
         },
         loser: {
           accountId: Number(r.loser_id),
-          before: JSON.parse(String(r.loser_before)),
-          after: JSON.parse(String(r.loser_after)),
+          before: Number(r.loser_before),
+          after: Number(r.loser_after),
         },
         winnerNickname: String(r.winner_nickname),
         loserNickname: String(r.loser_nickname),
       })),
-    leaderboard: async (tc, { maxRd, limit, offset }) => ({
-      total: Number(s.boardCount.get(tc, maxRd)?.n ?? 0),
-      rows: s.board.all(tc, maxRd, limit, offset).map(toBoard),
+    leaderboard: async (tc, { limit, offset }) => ({
+      total: Number(s.boardCount.get(tc)?.n ?? 0),
+      rows: s.board.all(tc, limit, offset).map(toBoard),
     }),
-    provisionalBoard: async (tc, { maxRd, limit }) =>
-      s.provisional.all(tc, maxRd, limit).map(toBoard),
-    rankOf: async (accountId, tc, maxRd) => {
-      const r = s.rank.get(tc, maxRd, accountId);
+    rankOf: async (accountId, tc) => {
+      const r = s.rank.get(tc, accountId);
       return r ? Number(r.rank) : null;
     },
     close: () => db.close(),

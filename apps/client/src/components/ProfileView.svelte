@@ -1,10 +1,10 @@
 <script lang="ts">
   import {
+    ELO_FLOOR,
+    ELO_START,
     END_REASON_TEXT,
-    PROVISIONAL_RD,
     TIME_CONTROLS,
     TIME_CONTROL_IDS,
-    formatRating,
     timeControlLabel,
     type PublicProfile,
   } from '@ttt/shared';
@@ -72,12 +72,11 @@
             <span class="tc-label tabular">{timeControlLabel(tc)}</span>
           </p>
           {#if r}
-            <p class="value tabular">{formatRating(r.rating, r.provisional)}</p>
+            <p class="value tabular">{r.rating}</p>
             <p class="meta">
               <span class="tabular">{r.wins}</span>–<span class="tabular">{r.losses}</span> in
               {r.games}
               {r.games === 1 ? 'game' : 'games'}
-              {#if r.provisional}<br />Provisional{/if}
             </p>
           {:else}
             <p class="value tabular" aria-label="Unrated">—</p>
@@ -87,8 +86,8 @@
       {/each}
     </ul>
     <p class="note">
-      A “?” means provisional: the rating is still settling (deviation above {PROVISIONAL_RD}).
-      Provisional players aren't ranked yet.
+      Elo: everyone starts at {ELO_START}. A win against an equal player is worth +16, and beating a
+      stronger player earns more. Ratings never drop below {ELO_FLOOR}.
     </p>
   </section>
 

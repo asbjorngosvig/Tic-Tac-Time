@@ -1,11 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  GLICKO2_DEFAULT,
-  type LeaderboardPage,
-  type PublicProfile,
-  type Snapshot,
-} from '@ttt/shared';
+import { ELO_START, type LeaderboardPage, type PublicProfile, type Snapshot } from '@ttt/shared';
 import { createHarness, type Harness, type TestClient } from './helpers.js';
 
 let h: Harness;
@@ -49,17 +44,16 @@ describe('rated games', () => {
     expect(x.last()).toMatchObject({
       rated: true,
       players: {
-        X: { profile: { name: 'Alice', registered: true, rating: 1500, provisional: true } },
-        O: { profile: { name: 'Bob', registered: true, rating: 1500, provisional: true } },
+        X: { profile: { name: 'Alice', registered: true, rating: 500 } },
+        O: { profile: { name: 'Bob', registered: true, rating: 500 } },
       },
     });
 
     await xWinsByLine(x, o);
     const s = await o.waitFor(recorded, 'rating change');
     const change = s.ratingChange!;
-    expect(change.X.before).toBe(1500);
-    expect(change.X.after).toBeGreaterThan(1500);
-    expect(change.O.after).toBeLessThan(1500);
+    // Equal ratings: ±16 (Elo, K = 32).
+    expect(change).toEqual({ X: { before: 500, after: 516 }, O: { before: 500, after: 484 } });
     // The faces show the new ratings.
     const after = await x.waitFor((t) => t.players.X.profile?.rating === change.X.after);
     expect(after.players.O.profile?.rating).toBe(change.O.after);
@@ -74,12 +68,12 @@ describe('rated games', () => {
         result: 'win',
         reason: 'line',
         timeControl: 'bullet',
-        ratingBefore: 1500,
-        ratingAfter: change.X.after,
+        ratingBefore: 500,
+        ratingAfter: 516,
       }),
     ]);
     const bob = await profile('bob');
-    expect(bob.ratings.bullet).toMatchObject({ games: 1, wins: 0, losses: 1 });
+    expect(bob.ratings.bullet).toMatchObject({ rating: 484, games: 1, wins: 0, losses: 1 });
     expect(bob.recent[0]).toMatchObject({ opponent: 'Alice', result: 'loss' });
   });
 
@@ -104,7 +98,8 @@ describe('rated games', () => {
     expect(end.result).toMatchObject({ winner: 'O', reason: 'timeout' });
 
     const alice = await profile('Alice');
-    expect(alice.ratings.standard).toMatchObject({ games: 2, wins: 1, losses: 1 });
+    // Lost at 500 vs 500 (484), then beat Bob at 516: 32 · (1 − E(484, 516)) = 17.47 → 17.
+    expect(alice.ratings.standard).toMatchObject({ rating: 501, games: 2, wins: 1, losses: 1 });
     expect(alice.recent.map((g) => [g.result, g.reason])).toEqual([
       ['win', 'timeout'],
       ['loss', 'resign'],
@@ -163,8 +158,8 @@ describe('rated games', () => {
     expect(x.last()).toMatchObject({
       rated: false,
       players: {
-        X: { profile: { name: 'Alice', registered: true, rating: 1500 } },
-        O: { profile: { name: 'Drifter', registered: false, rating: null, provisional: false } },
+        X: { profile: { name: 'Alice', registered: true, rating: 500 } },
+        O: { profile: { name: 'Drifter', registered: false, rating: null } },
       },
     });
     await xWinsByLine(x, o);
@@ -201,7 +196,7 @@ describe('rated games', () => {
 });
 
 describe('leaderboards', () => {
-  async function seed(nickname: string, rating: number, rd: number): Promise<string> {
+  async function seed(nickname: string, rating: number): Promise<string> {
     const { token } = await h.account(nickname);
     const accountId = (await h.app.players.identify(token, 'standard'))!.accountId as number;
     const dummy = await h.account(`${nickname}_opp`);
@@ -212,8 +207,8 @@ describe('leaderboards', () => {
       reason: 'line',
       startedAt: 0,
       endedAt: 1,
-      winner: { accountId, before: GLICKO2_DEFAULT, after: { rating, rd, vol: 0.06 } },
-      loser: { accountId: opp, before: GLICKO2_DEFAULT, after: GLICKO2_DEFAULT },
+      winner: { accountId, before: ELO_START, after: rating },
+      loser: { accountId: opp, before: ELO_START, after: 100 },
     });
     return token;
   }
@@ -225,39 +220,31 @@ describe('leaderboards', () => {
     return res;
   }
 
-  it('ranks established players by rating, paginates, lists provisional ones apart', async () => {
-    await seed('Mid', 1600, 80);
-    const low = await seed('Low', 1400, 70);
-    await seed('Top', 1800, 90);
-    await seed('Fresh', 1900, 200); // provisional: not ranked
+  it('ranks every player with a rated game by Elo, paginates, and finds your own row', async () => {
+    await seed('Mid', 600);
+    const low = await seed('Low', 520);
+    await seed('Top', 700);
     const first = await board({ limit: 2 });
-    expect(first.total).toBe(3);
-    expect(first.entries.map((e) => [e.rank, e.nickname])).toEqual([
-      [1, 'Top'],
-      [2, 'Mid'],
+    // Three seeded players and their three opponents (all at the floor, 100).
+    expect(first.total).toBe(6);
+    expect(first.entries.map((e) => [e.rank, e.nickname, e.rating])).toEqual([
+      [1, 'Top', 700],
+      [2, 'Mid', 600],
     ]);
-    // The seeding opponents (1500, RD 350) are provisional too, below Fresh.
-    const prov = first.provisional.map((e) => e.nickname);
-    expect(prov[0]).toBe('Fresh');
-    expect(prov.slice(1).sort()).toEqual(['Fresh_opp', 'Low_opp', 'Mid_opp', 'Top_opp']);
-    expect(first.provisional.every((e) => e.rank === null && e.provisional)).toBe(true);
     expect(first.me).toBeNull();
+    expect(first).not.toHaveProperty('provisional');
 
     const second = await board({ limit: 2, offset: 2, token: low });
-    expect(second.entries.map((e) => [e.rank, e.nickname])).toEqual([[3, 'Low']]);
-    expect(second.provisional).toEqual([]);
-    expect(second.me).toMatchObject({ rank: 3, nickname: 'Low', rating: 1400 });
+    expect(second.entries.map((e) => e.rank)).toEqual([3, 4]);
+    expect(second.entries[0]).toMatchObject({ nickname: 'Low', rating: 520 });
+    expect(second.me).toMatchObject({ rank: 3, nickname: 'Low', rating: 520 });
 
     const rapid = await board({ timeControl: 'rapid', token: low });
-    expect(rapid).toMatchObject({ total: 0, entries: [], provisional: [], me: null });
+    expect(rapid).toMatchObject({ total: 0, entries: [], me: null });
   });
 
-  it("gives a provisional player's own entry no rank", async () => {
-    const fresh = await seed('Fresh', 1900, 200);
-    expect((await board({ token: fresh })).me).toMatchObject({
-      nickname: 'Fresh',
-      rank: null,
-      provisional: true,
-    });
+  it('leaves registered players without rated games off the board', async () => {
+    const { token } = await h.account('Newbie');
+    expect(await board({ token })).toMatchObject({ total: 0, entries: [], me: null });
   });
 });

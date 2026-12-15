@@ -142,10 +142,12 @@ the rights to; the chess sites' own sound files are not bundled.
   (the `/play` page says so). Link games are always casual, so ratings can't be farmed with a
   friend. Wins by line, timeout, resignation and abandonment all count; a game that never
   started doesn't.
-- **Glicko-2**, a separate rating per time control: start 1500, RD 350, volatility 0.06, τ 0.5.
-  Each game is its own rating period; RD stays within 45–350. While RD > 110 a rating is
-  **provisional**: shown as `1500?` and listed under "Provisional" on the leaderboard instead
-  of being ranked (about 14 games).
+- **Elo**, a separate rating per time control. Everyone starts at **500**. After each rated game:
+  expected score `E = 1 / (1 + 10^((Rb − Ra) / 400))`, new rating `R + K·(S − E)` with `K = 32`,
+  `S = 1` for a win and `0` for a loss, rounded to a whole number and never below **100**. Equal
+  ratings move ±16; a 100-point favourite gains 12 for a win. The two changes mirror each other
+  unless the floor kicks in. The leaderboard ranks every registered player with at least one
+  rated game in that control (`packages/shared/src/elo.ts`).
 - **Storage.** One SQLite file (Node's built-in `node:sqlite`) behind a `Store` interface
   (`apps/server/src/store/`), with tables for accounts (name, password hash and salt), linked tokens, ratings and rated
   games. Names in use without a password live only in memory.
@@ -175,23 +177,22 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 Accounts, profiles and leaderboards (`SERVER_ERROR` if storage fails; `INVALID_PAYLOAD` for
 malformed payloads):
 
-| Event                    | Payload                                                | Ack (success)                                                  | Errors                                                                       |
-| ------------------------ | ------------------------------------------------------ | -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `session:hello`          | `{ token, name? }` (on every connect)                  | `{ ok, session: SessionView \| null, nameError }`              | (`nameError`: why the remembered name couldn't be taken back)                |
-| `name:set`               | `{ token, name }`                                      | `{ ok, session }` (a new name while logged in logs out)        | `NICKNAME_INVALID`, `NICKNAME_UNAVAILABLE`, `NAME_REGISTERED`, `NAME_IN_USE` |
-| `account:register`       | `{ token, password }`                                  | `{ ok, session }`                                              | `NO_NAME`, `ALREADY_REGISTERED`, `PASSWORD_TOO_SHORT`, `NAME_REGISTERED`     |
-| `account:login`          | `{ token, name, password }`                            | `{ ok, session }`                                              | `BAD_LOGIN` (unknown name or wrong password), `RATE_LIMITED`                 |
-| `account:logout`         | `{ token }`                                            | `{ ok, session: null }`                                        |                                                                              |
-| `account:changePassword` | `{ token, oldPassword, newPassword }`                  | `{ ok }` (other browsers are logged out)                       | `NOT_REGISTERED`, `BAD_LOGIN`, `PASSWORD_TOO_SHORT`, `RATE_LIMITED`          |
-| `profile:get`            | `{ nickname }` (case-insensitive)                      | `{ ok, profile: PublicProfile }`                               | `PLAYER_NOT_FOUND`                                                           |
-| `leaderboard:get`        | `{ timeControl, limit? (1–100, 25), offset?, token? }` | `{ ok, timeControl, total, offset, entries, provisional, me }` |                                                                              |
+| Event                    | Payload                                                | Ack (success)                                           | Errors                                                                       |
+| ------------------------ | ------------------------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `session:hello`          | `{ token, name? }` (on every connect)                  | `{ ok, session: SessionView \| null, nameError }`       | (`nameError`: why the remembered name couldn't be taken back)                |
+| `name:set`               | `{ token, name }`                                      | `{ ok, session }` (a new name while logged in logs out) | `NICKNAME_INVALID`, `NICKNAME_UNAVAILABLE`, `NAME_REGISTERED`, `NAME_IN_USE` |
+| `account:register`       | `{ token, password }`                                  | `{ ok, session }`                                       | `NO_NAME`, `ALREADY_REGISTERED`, `PASSWORD_TOO_SHORT`, `NAME_REGISTERED`     |
+| `account:login`          | `{ token, name, password }`                            | `{ ok, session }`                                       | `BAD_LOGIN` (unknown name or wrong password), `RATE_LIMITED`                 |
+| `account:logout`         | `{ token }`                                            | `{ ok, session: null }`                                 |                                                                              |
+| `account:changePassword` | `{ token, oldPassword, newPassword }`                  | `{ ok }` (other browsers are logged out)                | `NOT_REGISTERED`, `BAD_LOGIN`, `PASSWORD_TOO_SHORT`, `RATE_LIMITED`          |
+| `profile:get`            | `{ nickname }` (case-insensitive)                      | `{ ok, profile: PublicProfile }`                        | `PLAYER_NOT_FOUND`                                                           |
+| `leaderboard:get`        | `{ timeControl, limit? (1–100, 25), offset?, token? }` | `{ ok, timeControl, total, offset, entries, me }`       |                                                                              |
 
 `SessionView = { name, registered }`. `PublicProfile` (registered names only) has
-`ratings` per control (`{ rating, rd, provisional, games, wins, losses } | null`) and the last 20
-rated games (`opponent`, `result`, `reason`, `ratingBefore`, `ratingAfter`, `endedAt`). Leaderboard
-`entries` are ranked players (RD ≤ 110) best first with `rank`; `provisional` (first page only)
-lists up to 20 provisional players with `rank: null`; `me` is the caller's own entry when the
-token is logged in with games in that control.
+`ratings` per control (`{ rating, games, wins, losses } | null`) and the last 20 rated games
+(`opponent`, `result`, `reason`, `ratingBefore`, `ratingAfter`, `endedAt`). Leaderboard `entries`
+are players with a rated game in that control, best first, with `rank`; `me` is the caller's own
+entry when the token is logged in with games in that control.
 
 `role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
 spectates.
@@ -216,7 +217,7 @@ spectates.
     remainingMs: number;             // as of turnStartedAt for the mover, else frozen
     movesMade: number;
     pieceCount: number;
-    profile: { name: string; registered: boolean; rating: number | null; provisional: boolean } | null; // null = no name picked; rating only when registered
+    profile: { name: string; registered: boolean; rating: number | null } | null; // null = no name picked; Elo only when registered
   }>;
   board: ('X' | 'O' | null)[];       // 9 cells, no placement order
   toMove: 'X' | 'O';

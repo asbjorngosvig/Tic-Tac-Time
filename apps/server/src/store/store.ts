@@ -1,4 +1,4 @@
-import type { EndReason, Glicko2Rating, TimeControlId } from '@ttt/shared';
+import type { EndReason, TimeControlId } from '@ttt/shared';
 
 /**
  * Persistent storage for accounts, ratings and rated games. Methods are async so a networked
@@ -41,15 +41,13 @@ export interface Store {
   recentGames(accountId: number, limit: number): Promise<GameRow[]>;
 
   // --- Leaderboards -------------------------------------------------------
-  /** Players with RD ≤ maxRd, best first. */
+  /** Everyone with a rated game in `tc`, best first. */
   leaderboard(
     tc: TimeControlId,
-    opts: { maxRd: number; limit: number; offset: number },
+    opts: { limit: number; offset: number },
   ): Promise<{ total: number; rows: BoardRow[] }>;
-  /** Players with RD > maxRd (still provisional), best first. */
-  provisionalBoard(tc: TimeControlId, opts: { maxRd: number; limit: number }): Promise<BoardRow[]>;
-  /** 1-based rank among players with RD ≤ maxRd, or null if the account isn't among them. */
-  rankOf(accountId: number, tc: TimeControlId, maxRd: number): Promise<number | null>;
+  /** 1-based rank in `tc`, or null if the account has no rated games there. */
+  rankOf(accountId: number, tc: TimeControlId): Promise<number | null>;
 
   close(): void;
 }
@@ -66,8 +64,10 @@ export interface PasswordHash {
   salt: string;
 }
 
-export interface RatingRow extends Glicko2Rating {
+export interface RatingRow {
   accountId: number;
+  /** Elo, a whole number. */
+  rating: number;
   timeControl: TimeControlId;
   games: number;
   wins: number;
@@ -81,8 +81,8 @@ export interface BoardRow extends RatingRow {
 
 export interface RatedGameSide {
   accountId: number;
-  before: Glicko2Rating;
-  after: Glicko2Rating;
+  before: number;
+  after: number;
 }
 
 export interface RatedGameInput {

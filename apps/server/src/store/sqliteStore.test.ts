@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GLICKO2_DEFAULT, type Glicko2Rating } from '@ttt/shared';
+import { ELO_START } from '@ttt/shared';
 import { DatabaseSync } from 'node:sqlite';
 import { openSqliteStore } from './sqliteStore.js';
 import type { Store } from './store.js';
@@ -21,17 +21,15 @@ const pw = (n: string) => ({ hash: `hash-${n}`, salt: `salt-${n}` });
 const make = (nickname: string, n = nickname) =>
   store.createAccount({ nickname, tokenHash: `tok-${n}`, password: pw(n), now: 1000 });
 
-const r = (rating: number, rd = 60): Glicko2Rating => ({ rating, rd, vol: 0.06 });
-
-async function play(winnerId: number, loserId: number, w: Glicko2Rating, l: Glicko2Rating) {
+async function play(winnerId: number, loserId: number, w: number, l: number) {
   return store.saveRatedGame({
     timeControl: 'standard',
     roomId: 'room01',
     reason: 'line',
     startedAt: 1,
     endedAt: Date.now(),
-    winner: { accountId: winnerId, before: GLICKO2_DEFAULT, after: w },
-    loser: { accountId: loserId, before: GLICKO2_DEFAULT, after: l },
+    winner: { accountId: winnerId, before: ELO_START, after: w },
+    loser: { accountId: loserId, before: ELO_START, after: l },
   });
 }
 
@@ -77,37 +75,34 @@ describe('SqliteStore ratings', () => {
   it('saves rated games, counts wins/losses and lists recent games newest first', async () => {
     const a = (await make('Alice'))!;
     const b = (await make('Bob'))!;
-    await play(a.id, b.id, r(1600), r(1400));
-    await play(b.id, a.id, r(1500), r(1550));
+    await play(a.id, b.id, 516, 484);
+    await play(b.id, a.id, 501, 499);
     const ra = await store.rating(a.id, 'standard');
-    expect(ra).toMatchObject({ rating: 1550, games: 2, wins: 1, losses: 1 });
+    expect(ra).toMatchObject({ rating: 499, games: 2, wins: 1, losses: 1 });
     expect(await store.rating(a.id, 'bullet')).toBeNull();
     const recent = await store.recentGames(a.id, 20);
     expect(recent.map((g) => g.winnerNickname)).toEqual(['Bob', 'Alice']);
-    expect(recent[0]?.loser.after.rating).toBe(1550);
+    expect(recent[0]?.loser).toMatchObject({ before: ELO_START, after: 499 });
     expect(await store.recentGames(a.id, 1)).toHaveLength(1);
   });
 
-  it('ranks non-provisional players with pagination, and lists provisional ones apart', async () => {
+  it('ranks everyone with a rated game, best first, with pagination', async () => {
     const ids: number[] = [];
     for (const name of ['P1', 'P2', 'P3', 'P4', 'P5']) ids.push((await make(name))!.id);
     const [p1, p2, p3, p4, p5] = ids as [number, number, number, number, number];
-    await play(p1, p2, r(1700), r(1300));
-    await play(p3, p4, r(1600), r(1500));
-    await play(p5, p4, r(1900, 200), r(1450));
+    await play(p1, p2, 700, 300);
+    await play(p3, p4, 600, 500);
+    await play(p5, p4, 650, 450);
 
-    const page1 = await store.leaderboard('standard', { maxRd: 110, limit: 2, offset: 0 });
-    expect(page1.total).toBe(4);
-    expect(page1.rows.map((x) => x.nickname)).toEqual(['P1', 'P3']);
-    const page2 = await store.leaderboard('standard', { maxRd: 110, limit: 2, offset: 2 });
-    expect(page2.rows.map((x) => x.nickname)).toEqual(['P4', 'P2']);
+    const page1 = await store.leaderboard('standard', { limit: 2, offset: 0 });
+    expect(page1.total).toBe(5);
+    expect(page1.rows.map((x) => x.nickname)).toEqual(['P1', 'P5']);
+    const page2 = await store.leaderboard('standard', { limit: 3, offset: 2 });
+    expect(page2.rows.map((x) => x.nickname)).toEqual(['P3', 'P4', 'P2']);
 
-    expect(
-      (await store.provisionalBoard('standard', { maxRd: 110, limit: 10 })).map((x) => x.nickname),
-    ).toEqual(['P5']);
-    expect(await store.rankOf(p4, 'standard', 110)).toBe(3);
-    expect(await store.rankOf(p5, 'standard', 110)).toBeNull();
-    expect((await store.leaderboard('rapid', { maxRd: 110, limit: 10, offset: 0 })).total).toBe(0);
+    expect(await store.rankOf(p4, 'standard')).toBe(4);
+    expect(await store.rankOf(p4, 'rapid')).toBeNull();
+    expect((await store.leaderboard('rapid', { limit: 10, offset: 0 })).total).toBe(0);
   });
 });
 
@@ -124,9 +119,19 @@ describe('SqliteStore file', () => {
       second.close();
       // The final schema has passwords and no recovery codes or renames.
       const db = new DatabaseSync(path);
-      const cols = (db.prepare('PRAGMA table_info(accounts)').all() as { name: string }[]).map(
-        (c) => c.name,
-      );
+      const columns = (table: string) =>
+        (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+      const cols = columns('accounts');
+      // Elo: a whole-number rating, no deviation or volatility.
+      expect(columns('ratings')).toEqual([
+        'account_id',
+        'time_control',
+        'rating',
+        'games',
+        'wins',
+        'losses',
+        'updated_at',
+      ]);
       db.close();
       expect(cols).toEqual([
         'id',

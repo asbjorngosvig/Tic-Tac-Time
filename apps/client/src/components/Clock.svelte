@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Mark, PlayerView } from '@ttt/shared';
-  import { MAX_PIECES, formatRating } from '@ttt/shared';
+  import { MAX_PIECES } from '@ttt/shared';
   import { formatClock } from '../lib/format';
   import { pixelPath, pixelWidth, PIXEL_ROWS } from '../lib/pixelFont';
   import Piece from './Piece.svelte';
@@ -78,10 +78,7 @@
   </div>
   {#if player.profile?.registered && player.profile.rating !== null}
     <div class="ident">
-      <span class="rating tabular"
-        >Rating {formatRating(player.profile.rating, player.profile.provisional)}</span
-      >
-      {#if player.profile.provisional}<span class="sr-only">(provisional)</span>{/if}
+      <span class="rating tabular">Rating {player.profile.rating}</span>
     </div>
   {/if}
   {#if !player.joined}

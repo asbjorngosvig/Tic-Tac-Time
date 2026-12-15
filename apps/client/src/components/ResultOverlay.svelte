@@ -77,8 +77,11 @@
           Updating ratings…
         {:else if myMark}
           {@const c = ratingChange[myMark]}
+          {@const o = ratingChange[myMark === 'X' ? 'O' : 'X']}
           Your rating <span class="tabular">{c.after}</span>
           <span class="delta tabular" class:up={c.after > c.before}>{delta(c)}</span>
+          · opponent <span class="tabular">{o.after}</span>
+          <span class="delta tabular" class:up={o.after > o.before}>{delta(o)}</span>
         {:else}
           X <span class="tabular">{ratingChange.X.after}</span>
           <span class="delta tabular">{delta(ratingChange.X)}</span>
