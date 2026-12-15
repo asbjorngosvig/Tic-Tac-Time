@@ -39,7 +39,10 @@
   const increment = $derived(incrementForMove(tc, moveNumber));
   const link = $derived(`${location.origin}/game/${roomId}`);
 
+  /** The player's chosen name; before they have one, who they are to you. */
   function labelFor(mark: Mark): string {
+    const name = s?.players[mark].profile?.name;
+    if (name) return name;
     if (me === null) return `Player ${mark}`;
     return mark === me ? 'You' : 'Opponent';
   }
@@ -120,6 +123,7 @@
             {mark}
             player={s.players[mark]}
             label={labelFor(mark)}
+            you={mark === me}
             runningSince={runningSince(mark)}
             forfeitMs={s.forfeitMs}
           />

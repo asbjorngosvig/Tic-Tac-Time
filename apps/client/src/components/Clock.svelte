@@ -9,13 +9,16 @@
   interface Props {
     mark: Mark;
     player: PlayerView;
+    /** The player's name, or a fallback ("You", "Opponent", "Player X") before they pick one. */
     label: string;
+    /** This face is the viewer's own. */
+    you?: boolean;
     /** Server timestamp the clock started running, or null when stopped. */
     runningSince: number | null;
     forfeitMs: number;
   }
 
-  let { mark, player, label, runningSince, forfeitMs }: Props = $props();
+  let { mark, player, label, you = false, runningSince, forfeitMs }: Props = $props();
 
   let now = $state(serverNow());
 
@@ -64,18 +67,19 @@
   </div>
   <div class="who">
     <span class="glyph"><Piece {mark} /></span>
-    <span class="name">{label}</span>
+    <span class="name" class:named={player.profile !== null} title={label}
+      >{label}{#if you && player.profile}<span class="sr-only"> (you)</span>{/if}</span
+    >
     <span class="pieces" aria-label="{player.pieceCount} of {MAX_PIECES} pieces on board">
       {#each Array(MAX_PIECES) as _, i (i)}
         <span class="pip" class:filled={i < player.pieceCount}></span>
       {/each}
     </span>
   </div>
-  {#if player.profile}
+  {#if player.profile?.registered && player.profile.rating !== null}
     <div class="ident">
-      <span class="nick">{player.profile.nickname}</span>
       <span class="rating tabular"
-        >{formatRating(player.profile.rating, player.profile.provisional)}</span
+        >Rating {formatRating(player.profile.rating, player.profile.provisional)}</span
       >
       {#if player.profile.provisional}<span class="sr-only">(provisional)</span>{/if}
     </div>
@@ -176,12 +180,24 @@
   }
 
   .name {
-    flex: 1 0 auto;
+    flex: 1 1 auto;
+    min-width: 0;
     font-family: var(--font-pixel);
     font-size: 0.75rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A chosen name keeps its case (VT323); long names are cut with an ellipsis. */
+  .name.named {
+    font-family: var(--font-term);
+    font-size: 1.35rem;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    text-transform: none;
   }
 
   .pieces {
@@ -200,7 +216,6 @@
     background: var(--c);
   }
 
-  /* Nickname + rating: VT323 keeps the name's case; long names are cut with an ellipsis. */
   .ident {
     display: flex;
     gap: 0.5rem;
@@ -210,17 +225,8 @@
     line-height: 1;
   }
 
-  .nick {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .rating {
     flex: none;
-    margin-left: auto;
   }
 
   .status {

@@ -9,7 +9,7 @@
     type LeaderboardPage,
     type TimeControlId,
   } from '@ttt/shared';
-  import { account, fetchLeaderboard } from '../lib/account.svelte';
+  import { player, fetchLeaderboard } from '../lib/account.svelte';
   import { router } from '../lib/router.svelte';
   import { timeControlPref } from '../lib/timeControl.svelte';
 
@@ -22,7 +22,12 @@
   let reload = $state(0);
 
   $effect(() => {
-    const want = { tc, offset, reload, me: account.account?.nickname };
+    const want = {
+      tc,
+      offset,
+      reload,
+      me: player.session?.registered ? player.session.name : undefined,
+    };
     page = null;
     error = null;
     void fetchLeaderboard(want.tc, want.offset, PAGE).then((res) => {
@@ -57,7 +62,7 @@
     tabs[next]?.focus();
   }
 
-  const myName = $derived(account.account?.nickname.toLowerCase() ?? null);
+  const myName = $derived(player.session?.registered ? player.session.name.toLowerCase() : null);
   const isMe = (e: LeaderboardEntry): boolean => e.nickname.toLowerCase() === myName;
   const pages = $derived(page ? Math.max(1, Math.ceil(page.total / PAGE)) : 1);
 </script>
@@ -137,9 +142,10 @@
             few more rated games and you'll be ranked.
           {/if}
         </p>
-      {:else if account.loaded && !account.account}
+      {:else if player.loaded && !player.session?.registered}
         <p class="mine">
-          <a href="/profile" onclick={router.link}>Pick a nickname</a> to get rated and appear here.
+          <a href="/profile" onclick={router.link}>Add a password to your name</a> to get rated and appear
+          here.
         </p>
       {/if}
 

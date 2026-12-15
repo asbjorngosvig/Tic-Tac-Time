@@ -1,20 +1,20 @@
 <script lang="ts">
   import { TIME_CONTROLS, type TimeControlId } from '@ttt/shared';
-  import { account } from '../lib/account.svelte';
+  import { player } from '../lib/account.svelte';
   import { router } from '../lib/router.svelte';
 
   /** Quick-match hint: whether the game you're searching for will be rated. */
   let { timeControl }: { timeControl: TimeControlId } = $props();
 </script>
 
-{#if account.loaded}
+{#if player.session}
   <p class="rated-note">
-    {#if account.account}
-      Searching as <strong>{account.account.nickname}</strong>. Rated in
-      {TIME_CONTROLS[timeControl].name} if your opponent has a nickname too.
+    {#if player.session.registered}
+      Searching as <strong>{player.session.name}</strong>. Rated in
+      {TIME_CONTROLS[timeControl].name} if your opponent has a password too; casual otherwise.
     {:else}
-      Casual game: you have no nickname.
-      <a href="/profile" onclick={router.link}>Pick one</a> to play rated.
+      Searching as <strong>{player.session.name}</strong>. Casual game: your name has no password.
+      <a href="/profile" onclick={router.link}>Add one</a> to play rated.
     {/if}
   </p>
 {/if}

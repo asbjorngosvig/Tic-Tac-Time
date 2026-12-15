@@ -2,7 +2,9 @@
   import { router } from './lib/router.svelte';
   import { room } from './lib/room.svelte';
   import { isMuted, setMuted } from './lib/sound';
+  import { player } from './lib/account.svelte';
   import Piece from './components/Piece.svelte';
+  import NameDialog from './components/NameDialog.svelte';
   import Landing from './routes/Landing.svelte';
   import Game from './routes/Game.svelte';
   import Rules from './routes/Rules.svelte';
@@ -51,11 +53,24 @@
         target={router.gameId ? '_blank' : null}>Rules</a
       >
     {/if}
+    {#if player.session}
+      <button
+        class="chip me"
+        onclick={() => player.openDialog()}
+        aria-haspopup="dialog"
+        title={player.session.registered ? 'Logged in' : 'Change name or log in'}
+      >
+        <span class="me-name">{player.session.name}</span>
+        {#if player.session.registered}<span class="sr-only">(logged in)</span>{/if}
+      </button>
+    {/if}
     <button class="chip sound" onclick={toggleMute} aria-pressed={!muted}>
       Sound <span class="state">{muted ? 'off' : 'on'}</span>
     </button>
   </div>
 </header>
+
+<NameDialog />
 
 <main>
   {#if router.page === 'game' && router.gameId}
@@ -124,6 +139,16 @@
     display: flex;
     align-items: center;
     gap: 0.6rem;
+  }
+
+  .me-name {
+    display: inline-block;
+    max-width: 10ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    text-transform: none;
   }
 
   .offline {

@@ -1,145 +1,68 @@
 <script lang="ts">
-  import {
-    NICKNAME_MAX,
-    NICKNAME_PROBLEM_TEXT,
-    RECOVERY_LENGTH,
-    nicknameProblem,
-  } from '@ttt/shared';
+  import { PASSWORD_MAX, PASSWORD_MIN } from '@ttt/shared';
   import ProfileView from '../components/ProfileView.svelte';
-  import RecoveryCode from '../components/RecoveryCode.svelte';
-  import { account } from '../lib/account.svelte';
-  import { formatDate } from '../lib/format';
+  import { player } from '../lib/account.svelte';
   import { router } from '../lib/router.svelte';
 
-  /** `/profile` (yours, or the claim form) and `/profile/:nickname` (anyone's). */
+  /** `/profile` (yours: add a password, or your stats) and `/profile/:name` (anyone's). */
   const other = $derived(router.profileName);
 
-  /** A code to show once: right after claiming, or after "new recovery code". */
-  let shownCode = $state<{ code: string; fresh: boolean } | null>(null);
+  // --- Register (add a password) --------------------------------------------
+  let password = $state('');
+  let confirm = $state('');
+  let registerError = $state<string | null>(null);
+  let registering = $state(false);
+  let registered = $state(false);
 
-  // --- Claim ---------------------------------------------------------------
-  let claimName = $state('');
-  let claimTouched = $state(false);
-  let claimError = $state<string | null>(null);
-  let claiming = $state(false);
-  const claimProblem = $derived(claimName ? nicknameProblem(claimName) : 'length');
-
-  async function claim(e: SubmitEvent): Promise<void> {
+  async function register(e: SubmitEvent): Promise<void> {
     e.preventDefault();
-    claimTouched = true;
-    if (claimProblem) {
-      claimError = NICKNAME_PROBLEM_TEXT[claimProblem];
+    if (password.length < PASSWORD_MIN) {
+      registerError = `Use at least ${PASSWORD_MIN} characters.`;
       return;
     }
-    claiming = true;
-    const res = await account.claim(claimName);
-    claiming = false;
+    if (password !== confirm) {
+      registerError = "The two passwords don't match.";
+      return;
+    }
+    registering = true;
+    const res = await player.register(password);
+    registering = false;
+    registerError = res.ok ? null : res.message;
     if (res.ok) {
-      claimError = null;
-      shownCode = { code: res.recoveryCode, fresh: true };
-    } else {
-      claimError = res.message;
+      password = confirm = '';
+      registered = true;
     }
   }
 
-  // --- Rename --------------------------------------------------------------
-  let renameName = $state('');
-  let renameError = $state<string | null>(null);
-  let renameDone = $state(false);
-  let renaming = $state(false);
+  // --- Change password ------------------------------------------------------
+  let oldPassword = $state('');
+  let newPassword = $state('');
+  let changeError = $state<string | null>(null);
+  let changing = $state(false);
+  let changed = $state(false);
 
-  async function rename(e: SubmitEvent): Promise<void> {
+  async function changePassword(e: SubmitEvent): Promise<void> {
     e.preventDefault();
-    renameDone = false;
-    const problem = nicknameProblem(renameName);
-    if (problem) {
-      renameError = NICKNAME_PROBLEM_TEXT[problem];
+    changed = false;
+    if (newPassword.length < PASSWORD_MIN) {
+      changeError = `Use at least ${PASSWORD_MIN} characters.`;
       return;
     }
-    renaming = true;
-    const res = await account.rename(renameName);
-    renaming = false;
-    renameError = res.ok ? null : res.message;
+    changing = true;
+    const res = await player.changePassword(oldPassword, newPassword);
+    changing = false;
+    changeError = res.ok ? null : res.message;
     if (res.ok) {
-      renameDone = true;
-      renameName = '';
+      oldPassword = newPassword = '';
+      changed = true;
     }
   }
 
-  // --- New recovery code ---------------------------------------------------
-  let confirmNewCode = $state(false);
-  let newCodeError = $state<string | null>(null);
-
-  async function newCode(): Promise<void> {
-    if (!confirmNewCode) {
-      confirmNewCode = true;
-      return;
-    }
-    confirmNewCode = false;
-    const res = await account.newRecoveryCode();
-    if (res.ok) {
-      newCodeError = null;
-      shownCode = { code: res.recoveryCode, fresh: false };
-      scrollTo(0, 0);
-    } else {
-      newCodeError = res.message;
-    }
-  }
-
-  // --- Restore -------------------------------------------------------------
-  let code = $state('');
-  let restoreError = $state<string | null>(null);
-  let restoring = $state(false);
-  let restored = $state<string | null>(null);
-
-  async function restore(e: SubmitEvent): Promise<void> {
-    e.preventDefault();
-    if (code.replace(/[\s-]/g, '').length !== RECOVERY_LENGTH) {
-      restoreError = `A recovery code has ${RECOVERY_LENGTH} characters, like ABCD-EFGH-JKMN-PQRS.`;
-      return;
-    }
-    restoring = true;
-    const res = await account.recover(code);
-    restoring = false;
-    restoreError = res.ok ? null : res.message;
-    if (res.ok) {
-      code = '';
-      restored = account.account?.nickname ?? null;
-    }
+  async function logout(): Promise<void> {
+    await player.logout();
+    registered = false;
   }
 </script>
-
-{#snippet restoreForm(title: string, intro: string)}
-  <section class="panel box" aria-labelledby="restore-title">
-    <h2 id="restore-title">{title}</h2>
-    <p>{intro}</p>
-    <form onsubmit={restore} novalidate>
-      <div class="field">
-        <label for="recovery-code">Recovery code</label>
-        <div class="row">
-          <input
-            id="recovery-code"
-            class="input code"
-            bind:value={code}
-            autocomplete="off"
-            autocapitalize="characters"
-            spellcheck="false"
-            placeholder="XXXX-XXXX-XXXX-XXXX"
-            maxlength="24"
-            aria-invalid={restoreError ? 'true' : undefined}
-            aria-describedby={restoreError ? 'restore-error' : undefined}
-          />
-          <button class="btn" type="submit" disabled={restoring}>
-            {restoring ? 'Checking…' : 'Restore'}
-          </button>
-        </div>
-        {#if restoreError}
-          <p id="restore-error" class="field-error" role="alert">{restoreError}</p>
-        {/if}
-      </div>
-    </form>
-  </section>
-{/snippet}
 
 <article class="page profile">
   <a class="btn back" href="/" onclick={router.link}
@@ -149,146 +72,153 @@
     {#key other}
       <ProfileView
         nickname={other}
-        mine={account.account?.nickname.toLowerCase() === other.toLowerCase()}
+        mine={player.session?.registered === true &&
+          player.session.name.toLowerCase() === other.toLowerCase()}
       />
     {/key}
-  {:else if shownCode}
-    <RecoveryCode
-      code={shownCode.code}
-      fresh={shownCode.fresh}
-      onDone={() => {
-        shownCode = null;
-        scrollTo(0, 0);
-      }}
-    />
-  {:else if !account.loaded}
+  {:else if !player.loaded}
     <p class="kicker blink">Loading…</p>
-  {:else if !account.account}
+  {:else if !player.session}
     <p class="kicker">Profile</p>
-    <h1 class="page-title">Pick a name</h1>
+    <h1 class="page-title">No name yet</h1>
+    <p class="lede">Pick a name to play. You can add a password to it later.</p>
+    <button class="btn primary" onclick={() => player.openDialog()}>Choose a name</button>
+  {:else if !player.session.registered}
+    <p class="kicker">Playing as</p>
+    <h1 class="page-title name">{player.session.name}</h1>
     <p class="lede">
-      A nickname puts you on the leaderboards. Quick matches between two named players are rated,
-      with a separate rating for each time control. No password, no email.
-    </p>
-    <p class="aside">
-      You can keep playing without one: link games and quick matches with an unnamed player are
-      always casual.
+      Your name is only yours while you're online. Add a password to keep it for good: quick matches
+      between two players with passwords are rated, and your wins, losses and rating are saved for
+      each time control.
     </p>
 
     <div class="grid">
-      <section class="panel box" aria-labelledby="claim-title">
-        <p class="kicker">Step 1 of 2</p>
-        <h2 id="claim-title">Claim a nickname</h2>
-        <form onsubmit={claim} novalidate>
+      <section class="panel box" aria-labelledby="register-title">
+        <h2 id="register-title">Add a password to save your stats</h2>
+        <form onsubmit={register} novalidate>
+          <input
+            type="text"
+            class="sr-only"
+            autocomplete="username"
+            value={player.session.name}
+            readonly
+            tabindex="-1"
+            aria-hidden="true"
+          />
           <div class="field">
-            <label for="claim-name">Nickname</label>
-            <div class="row">
-              <input
-                id="claim-name"
-                class="input"
-                bind:value={claimName}
-                onblur={() => (claimTouched = claimName.length > 0)}
-                autocomplete="nickname"
-                autocapitalize="off"
-                spellcheck="false"
-                maxlength={NICKNAME_MAX}
-                aria-invalid={claimTouched && (claimProblem || claimError) ? 'true' : undefined}
-                aria-describedby="claim-hint{claimError ? ' claim-error' : ''}"
-              />
-              <button class="btn primary" type="submit" disabled={claiming}>
-                {claiming ? 'Claiming…' : 'Claim'}
-              </button>
-            </div>
-            <p id="claim-hint" class="field-hint">
-              3–16 letters, digits, _ or -. Case is kept, but “Ana” and “ana” are the same name.
-            </p>
-            {#if claimError}
-              <p id="claim-error" class="field-error" role="alert">{claimError}</p>
-            {:else if claimTouched && claimProblem}
-              <p id="claim-error" class="field-error">{NICKNAME_PROBLEM_TEXT[claimProblem]}</p>
-            {/if}
+            <label for="new-password">Password</label>
+            <input
+              id="new-password"
+              class="input"
+              type="password"
+              bind:value={password}
+              autocomplete="new-password"
+              maxlength={PASSWORD_MAX}
+              aria-invalid={registerError ? 'true' : undefined}
+              aria-describedby="password-hint{registerError ? ' register-error' : ''}"
+            />
+            <p id="password-hint" class="field-hint">At least {PASSWORD_MIN} characters.</p>
           </div>
+          <div class="field">
+            <label for="confirm-password">Same password again</label>
+            <input
+              id="confirm-password"
+              class="input"
+              type="password"
+              bind:value={confirm}
+              autocomplete="new-password"
+              maxlength={PASSWORD_MAX}
+            />
+          </div>
+          <p class="warning">
+            <strong>There is no password reset.</strong> No email, no recovery: if you forget the password,
+            the name and its stats are lost.
+          </p>
+          {#if registerError}
+            <p id="register-error" class="field-error" role="alert">{registerError}</p>
+          {/if}
+          <button class="btn primary" type="submit" disabled={registering}>
+            {registering ? 'Saving…' : `Keep ${player.session.name}`}
+          </button>
         </form>
-        <p class="small">
-          Your name is tied to this browser. Next you get a recovery code for your other devices.
-        </p>
       </section>
 
-      {@render restoreForm(
-        'Played here before?',
-        'Enter the recovery code you wrote down to bring your nickname and ratings to this browser.',
-      )}
+      <section class="panel box" aria-labelledby="login-title">
+        <h2 id="login-title">Already have a password?</h2>
+        <p>Log in to your name to get your ratings on this browser.</p>
+        <button class="btn" onclick={() => player.openDialog('login')}>Log in</button>
+      </section>
     </div>
   {:else}
-    {#if restored}
-      <p class="done" role="status">Restored: this browser now plays as {restored}.</p>
+    {#if registered}
+      <p class="done" role="status">
+        Saved. {player.session.name} is yours now, and quick matches against other players with a password
+        are rated.
+      </p>
     {/if}
-    {#key account.account.nickname}
-      <ProfileView nickname={account.account.nickname} mine />
+    {#key player.session.name}
+      <ProfileView nickname={player.session.name} mine />
     {/key}
 
     <section class="settings" aria-labelledby="settings-title">
       <h2 id="settings-title" class="caps section-title">Account</h2>
       <div class="grid">
-        <section class="panel box" aria-labelledby="rename-title">
-          <h2 id="rename-title">Change name</h2>
-          {#if account.account.renameAvailableAt}
-            <p>
-              You changed your name recently. You can change it again on
-              {formatDate(account.account.renameAvailableAt)}.
-            </p>
-          {:else}
-            <form onsubmit={rename} novalidate>
-              <div class="field">
-                <label for="rename-name">New nickname</label>
-                <div class="row">
-                  <input
-                    id="rename-name"
-                    class="input"
-                    bind:value={renameName}
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    maxlength={NICKNAME_MAX}
-                    aria-invalid={renameError ? 'true' : undefined}
-                    aria-describedby="rename-hint{renameError ? ' rename-error' : ''}"
-                  />
-                  <button class="btn" type="submit" disabled={renaming || !renameName}>
-                    {renaming ? 'Saving…' : 'Rename'}
-                  </button>
-                </div>
-                <p id="rename-hint" class="field-hint">
-                  Once a day. Your old name becomes free for others, and links to it stop working.
-                </p>
-                {#if renameError}
-                  <p id="rename-error" class="field-error" role="alert">{renameError}</p>
-                {/if}
-              </div>
-            </form>
-          {/if}
-          {#if renameDone}
-            <p class="done" role="status">Saved.</p>
-          {/if}
+        <section class="panel box" aria-labelledby="change-title">
+          <h2 id="change-title">Change password</h2>
+          <form onsubmit={changePassword} novalidate>
+            <input
+              type="text"
+              class="sr-only"
+              autocomplete="username"
+              value={player.session.name}
+              readonly
+              tabindex="-1"
+              aria-hidden="true"
+            />
+            <div class="field">
+              <label for="old-password">Current password</label>
+              <input
+                id="old-password"
+                class="input"
+                type="password"
+                bind:value={oldPassword}
+                autocomplete="current-password"
+                maxlength={PASSWORD_MAX}
+              />
+            </div>
+            <div class="field">
+              <label for="changed-password">New password</label>
+              <input
+                id="changed-password"
+                class="input"
+                type="password"
+                bind:value={newPassword}
+                autocomplete="new-password"
+                maxlength={PASSWORD_MAX}
+                aria-invalid={changeError ? 'true' : undefined}
+                aria-describedby="change-hint{changeError ? ' change-error' : ''}"
+              />
+              <p id="change-hint" class="field-hint">
+                At least {PASSWORD_MIN} characters. Other browsers logged in to this name are logged out.
+              </p>
+            </div>
+            {#if changeError}
+              <p id="change-error" class="field-error" role="alert">{changeError}</p>
+            {/if}
+            <button class="btn" type="submit" disabled={changing || !oldPassword}>
+              {changing ? 'Saving…' : 'Change password'}
+            </button>
+            {#if changed}
+              <p class="done" role="status">Password changed.</p>
+            {/if}
+          </form>
         </section>
 
-        <section class="panel box" aria-labelledby="code-title">
-          <h2 id="code-title">Recovery code</h2>
-          <p>
-            Lost your code? Make a new one. The old code stops working; browsers you already
-            restored stay signed in.
-          </p>
-          <button class="btn" class:danger={confirmNewCode} onclick={newCode}>
-            {confirmNewCode ? 'Click again: replace my code' : 'Show new recovery code'}
-          </button>
-          {#if newCodeError}
-            <p class="field-error" role="alert">{newCodeError}</p>
-          {/if}
+        <section class="panel box" aria-labelledby="logout-title">
+          <h2 id="logout-title">Log out</h2>
+          <p>This browser stops using {player.session.name}; you pick a name again.</p>
+          <button class="btn" onclick={logout}>Log out</button>
         </section>
-
-        {@render restoreForm(
-          'Restore another account',
-          'Have a recovery code for a different name? Entering it switches this browser to that account. Keep this one’s code if you want to switch back.',
-        )}
       </div>
     </section>
   {/if}
@@ -303,13 +233,13 @@
     margin: 0.5rem 0 1.25rem;
   }
 
-  .lede {
-    margin: 0 0 0.75rem;
+  .name {
+    text-transform: none;
+    overflow-wrap: anywhere;
   }
 
-  .aside {
-    margin: 0 0 2.25rem;
-    color: var(--muted);
+  .lede {
+    margin: 0 0 2rem;
     max-width: 44rem;
   }
 
@@ -333,31 +263,22 @@
     margin: 0 0 1rem;
   }
 
-  .box p.field-hint,
-  .box p.field-error {
+  .box p.field-hint {
     margin: 0;
   }
 
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
+  .box p.field-error {
+    margin: 0 0 1rem;
   }
 
-  .row .input {
-    flex: 1 1 10rem;
+  .field {
+    margin-bottom: 1rem;
   }
 
-  .code {
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-
-  .small {
-    margin: 1rem 0 0 !important;
-    color: var(--muted);
-    font-size: 1.15rem;
-    line-height: 1.1;
+  .warning {
+    padding: 0.5rem 0.75rem;
+    border: 3px solid var(--danger);
+    line-height: 1.15;
   }
 
   .settings {

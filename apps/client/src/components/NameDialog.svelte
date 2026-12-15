@@ -1,0 +1,242 @@
+<script lang="ts">
+  import { NICKNAME_MAX, NICKNAME_PROBLEM_TEXT, PASSWORD_MAX, nicknameProblem } from '@ttt/shared';
+  import { errorText, player } from '../lib/account.svelte';
+  import { router } from '../lib/router.svelte';
+
+  /**
+   * "Choose a name" dialog. Shown on the first visit (and whenever this browser has no name),
+   * or on purpose from the header chip and the Log in buttons. Picking a name is all you need to
+   * play; a name with a password asks for it (log in).
+   */
+  const open = $derived(player.needsName || player.dialogOpen);
+  /** Must pick a name before it can be closed. */
+  const required = $derived(!player.session);
+
+  let el = $state<HTMLDialogElement>();
+  let mode = $state<'pick' | 'login'>('pick');
+  let name = $state('');
+  let password = $state('');
+  let error = $state<string | null>(null);
+  let busy = $state(false);
+
+  $effect(() => {
+    if (!el) return;
+    if (open && !el.open) {
+      mode = player.helloError === 'NAME_REGISTERED' ? 'login' : player.dialogMode;
+      name = player.dialogOpen && player.session ? '' : player.wanted;
+      password = '';
+      error = player.helloError && !player.session ? errorText(player.helloError) : null;
+      el.showModal();
+    } else if (!open && el.open) {
+      el.close();
+    }
+  });
+
+  function close(): void {
+    if (required) return;
+    player.dialogOpen = false;
+  }
+
+  function switchMode(next: 'pick' | 'login'): void {
+    mode = next;
+    error = null;
+    password = '';
+  }
+
+  async function submit(e: SubmitEvent): Promise<void> {
+    e.preventDefault();
+    const problem = nicknameProblem(name.trim());
+    if (problem) {
+      error = NICKNAME_PROBLEM_TEXT[problem];
+      return;
+    }
+    if (mode === 'login' && !password) {
+      error = 'Enter the password.';
+      return;
+    }
+    busy = true;
+    const res =
+      mode === 'pick'
+        ? await player.setName(name.trim())
+        : await player.login(name.trim(), password);
+    busy = false;
+    if (res.ok) {
+      error = null;
+      password = '';
+      player.dialogOpen = false;
+      return;
+    }
+    if (res.error === 'NAME_REGISTERED') {
+      mode = 'login';
+      error = `${name.trim()} has a password. Enter it to log in, or pick another name.`;
+      return;
+    }
+    error = res.message;
+  }
+</script>
+
+<dialog
+  bind:this={el}
+  class="name-dialog panel"
+  aria-labelledby="name-dialog-title"
+  oncancel={(e) => {
+    e.preventDefault();
+    close();
+  }}
+>
+  <form onsubmit={submit} novalidate>
+    <p class="kicker">{mode === 'login' ? 'Log in' : 'Welcome'}</p>
+    <h2 id="name-dialog-title">{mode === 'login' ? 'Log in' : 'Choose a name'}</h2>
+
+    {#if player.session && player.dialogOpen}
+      <p class="current">
+        {player.session.registered ? 'Logged in as' : 'Playing as'}
+        <strong>{player.session.name}</strong>.
+        {#if player.session.registered}
+          A new name logs you out.
+        {/if}
+      </p>
+    {:else if mode === 'pick'}
+      <p class="intro">Just a name to show your opponents. No sign-up needed.</p>
+    {/if}
+
+    <div class="field">
+      <label for="name-input">Name</label>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        id="name-input"
+        class="input"
+        bind:value={name}
+        autocomplete={mode === 'login' ? 'username' : 'nickname'}
+        autocapitalize="off"
+        spellcheck="false"
+        maxlength={NICKNAME_MAX}
+        autofocus
+        aria-invalid={error && mode === 'pick' ? 'true' : undefined}
+        aria-describedby="name-hint{error ? ' name-dialog-error' : ''}"
+      />
+      <p id="name-hint" class="field-hint">3–16 letters, digits, _ or -.</p>
+    </div>
+
+    {#if mode === 'login'}
+      <div class="field">
+        <label for="password-input">Password</label>
+        <input
+          id="password-input"
+          class="input"
+          type="password"
+          bind:value={password}
+          autocomplete="current-password"
+          maxlength={PASSWORD_MAX}
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? 'name-dialog-error' : undefined}
+        />
+      </div>
+    {/if}
+
+    {#if error}
+      <p id="name-dialog-error" class="field-error" role="alert">{error}</p>
+    {/if}
+
+    <div class="actions">
+      <button class="btn primary" type="submit" disabled={busy}>
+        {#if busy}…{:else if mode === 'login'}Log in{:else}OK{/if}
+      </button>
+      {#if mode === 'pick'}
+        <button class="btn link" type="button" onclick={() => switchMode('login')}>
+          I have a password
+        </button>
+      {:else}
+        <button class="btn link" type="button" onclick={() => switchMode('pick')}>
+          Pick a different name
+        </button>
+      {/if}
+      {#if !required}
+        <button class="btn link" type="button" onclick={close}>Cancel</button>
+      {/if}
+    </div>
+
+    {#if player.session && player.dialogOpen}
+      <p class="foot">
+        <a
+          href="/profile"
+          onclick={(e) => {
+            player.dialogOpen = false;
+            router.link(e);
+          }}>{player.session.registered ? 'Your profile' : 'Add a password to save your stats'}</a
+        >
+        {#if player.session.registered}
+          ·
+          <button
+            class="plain"
+            type="button"
+            onclick={async () => {
+              await player.logout();
+              player.dialogOpen = false;
+            }}>Log out</button
+          >
+        {/if}
+      </p>
+    {/if}
+  </form>
+</dialog>
+
+<style>
+  .name-dialog {
+    width: min(26rem, calc(100vw - 2 * var(--gutter)));
+    padding: 1.25rem 1.25rem 1.1rem;
+    color: var(--text);
+    border: 3px solid var(--text);
+    box-shadow: var(--shadow);
+  }
+
+  .name-dialog::backdrop {
+    background: color-mix(in srgb, var(--a-outline) 60%, transparent);
+  }
+
+  h2 {
+    font-size: 1.2rem;
+    margin: 0.3rem 0 0.75rem;
+  }
+
+  .intro,
+  .current {
+    margin: 0 0 1rem;
+  }
+
+  .field + .field {
+    margin-top: 0.9rem;
+  }
+
+  .field-error {
+    margin: 0.75rem 0 0;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 1.1rem;
+  }
+
+  .btn.link {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .foot {
+    margin: 1.1rem 0 0;
+    padding-top: 0.8rem;
+    border-top: 2px solid var(--rule);
+  }
+
+  .plain {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+</style>
