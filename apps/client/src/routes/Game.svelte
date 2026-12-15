@@ -162,8 +162,9 @@
     </div>
 
     <aside class="sheet" aria-label="Scoresheet">
-      <p class="caps sheet-head">
-        Scoresheet <span class="room">{tc.name} {timeControlLabel(tc)} · Room {roomId}</span>
+      <p class="sheet-head">
+        <span class="tc-name">{tc.name}</span>
+        <span class="tc-label tabular">{timeControlLabel(tc)}</span>
       </p>
 
       {#if s.phase === 'waiting'}
@@ -309,24 +310,30 @@
     gap: 1.4rem;
   }
 
+  /* The room's time control, the one fact about this game that never changes. */
   .sheet-head {
     display: flex;
-    justify-content: space-between;
-    gap: 1rem;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.9rem;
     margin: 0;
     padding-bottom: 0.6rem;
     border-bottom: 3px solid var(--text);
     color: var(--text);
   }
 
-  /* Room ids are case-sensitive, so not in the all-caps pixel face. */
-  .room {
+  .tc-name {
+    font-family: var(--font-pixel);
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .tc-label {
     font-family: var(--font-term);
-    font-size: 1.1rem;
-    line-height: 0.8;
+    font-size: 1.3rem;
     color: var(--muted);
-    letter-spacing: 0.06em;
-    text-transform: none;
   }
 
   .invite {
