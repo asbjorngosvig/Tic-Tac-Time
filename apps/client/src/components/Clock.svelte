@@ -221,7 +221,6 @@
   .rating {
     flex: none;
     margin-left: auto;
-    color: var(--c);
   }
 
   .status {

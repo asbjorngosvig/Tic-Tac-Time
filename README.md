@@ -39,7 +39,7 @@ TypeScript strict end to end, pnpm workspaces, Vitest, ESLint + Prettier.
 
 ## Setup
 
-Requires Node ≥ 20 and pnpm 10 (`npm i -g pnpm` or `corepack enable pnpm`).
+Requires Node ≥ 22.13 (for the built-in `node:sqlite`) and pnpm 10 (`npm i -g pnpm` or `corepack enable pnpm`).
 
 ```bash
 pnpm install
@@ -68,7 +68,8 @@ pnpm start        # serves the client and Socket.IO on $PORT (default 3000)
 ```
 
 Environment: `PORT` (default 3000), `HOST` (default `0.0.0.0`), `STATIC_DIR` (default
-`apps/client/dist`). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
+`apps/client/dist`), `TTT_DB_PATH` (SQLite file for accounts and ratings, default
+`~/ttt-data/ttt.sqlite`; the folder is created on start). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
 (or add sticky sessions + a shared store before scaling out).
 
 To deploy, `pnpm release` builds a self-contained `release/` folder (start it with
@@ -117,6 +118,31 @@ the rights to; the chess sites' own sound files are not bundled.
 - **Matchmaking-ready.** `RoomManager` is transport-agnostic. A quick-match queue only needs to
   pair two sockets, call `rooms.create()`, and send both players the room id.
 
+## Accounts and ratings
+
+- **Nickname, no password.** On `/profile` a player claims a nickname (3–16 letters, digits, `_`,
+  `-`; unique ignoring case; reserved names and a small slur blocklist are refused). It is tied
+  to the browser's session token. Renaming is allowed once per 24 h. Without a nickname you can
+  still play everything; you're just unrated and not on the leaderboards.
+- **Recovery code.** Claiming shows a 16-character code (`XXXX-XXXX-XXXX-XXXX`) once. Entering it
+  on another browser links that browser to the account; browsers already linked keep working.
+  If the browser had a different account, it switches over (that account remains reachable
+  through its own code). "Show new recovery code" replaces the code; the old one stops working.
+  The server stores only SHA-256 hashes of session tokens and recovery codes.
+- **What's rated.** Only quick-match games between two **different** accounts, including
+  rematches in the matched room. If either player has no nickname, the game is casual for both
+  (the `/play` page says so). Link games are always casual, so ratings can't be farmed with a
+  friend. Wins by line, timeout, resignation and abandonment all count; a game that never
+  started doesn't.
+- **Glicko-2**, a separate rating per time control: start 1500, RD 350, volatility 0.06, τ 0.5.
+  Each game is its own rating period; RD stays within 45–350. While RD > 110 a rating is
+  **provisional**: shown as `1500?` and listed under "Provisional" on the leaderboard instead
+  of being ranked (about 14 games).
+- **Storage.** One SQLite file (Node's built-in `node:sqlite`) behind a `Store` interface
+  (`apps/server/src/store/`), with tables for accounts, linked tokens, ratings and rated games.
+  `TTT_DB_PATH` sets the file (default `~/ttt-data/ttt.sqlite`, outside the app and release
+  folders). Tables are created and migrated on start. Back it up by copying the file.
+
 ## Protocol
 
 Socket.IO events. Every client → server event takes a payload and an **ack callback**, answered
@@ -136,6 +162,26 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 | `time:ping`       | `{ t0 }`                                 | `{ ok, t0, serverNow }`           | `INVALID_PAYLOAD`                                                                                         |
 | `queue:join`      | `{ token, timeControl? }`                | `{ ok }`                          | `IN_GAME` (seated in a countdown/running game), `INVALID_PAYLOAD`                                         |
 | `queue:leave`     | `{}`                                     | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
+
+Accounts, profiles and leaderboards (`SERVER_ERROR` if storage fails; `INVALID_PAYLOAD` for
+malformed payloads):
+
+| Event                     | Payload                                                | Ack (success)                                                  | Errors                                                                                        |
+| ------------------------- | ------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `account:get`             | `{ token }`                                            | `{ ok, account: AccountView \| null }`                         |                                                                                               |
+| `account:claim`           | `{ token, nickname }`                                  | `{ ok, account, recoveryCode }` (code shown once)              | `NICKNAME_INVALID`, `NICKNAME_UNAVAILABLE`, `NICKNAME_TAKEN`, `HAS_ACCOUNT`                   |
+| `account:rename`          | `{ token, nickname }`                                  | `{ ok, account }`                                              | `NO_ACCOUNT`, `RENAME_TOO_SOON`, `NICKNAME_INVALID`, `NICKNAME_UNAVAILABLE`, `NICKNAME_TAKEN` |
+| `account:recover`         | `{ token, code }` (any case, dashes/spaces ignored)    | `{ ok, account }`                                              | `BAD_RECOVERY_CODE`                                                                           |
+| `account:newRecoveryCode` | `{ token }`                                            | `{ ok, recoveryCode }` (old code stops working)                | `NO_ACCOUNT`                                                                                  |
+| `profile:get`             | `{ nickname }` (case-insensitive)                      | `{ ok, profile: PublicProfile }`                               | `PLAYER_NOT_FOUND`                                                                            |
+| `leaderboard:get`         | `{ timeControl, limit? (1–100, 25), offset?, token? }` | `{ ok, timeControl, total, offset, entries, provisional, me }` |                                                                                               |
+
+`AccountView = { nickname, createdAt, renameAvailableAt: number | null }`. `PublicProfile` has
+`ratings` per control (`{ rating, rd, provisional, games, wins, losses } | null`) and the last 20
+rated games (`opponent`, `result`, `reason`, `ratingBefore`, `ratingAfter`, `endedAt`). Leaderboard
+`entries` are ranked players (RD ≤ 110) best first with `rank`; `provisional` (first page only)
+lists up to 20 provisional players with `rank: null`; `me` is the caller's own entry when the
+token has an account with games in that control.
 
 `role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
 spectates.
@@ -160,6 +206,7 @@ spectates.
     remainingMs: number;             // as of turnStartedAt for the mover, else frozen
     movesMade: number;
     pieceCount: number;
+    profile: { nickname: string; rating: number; provisional: boolean } | null; // null = anonymous
   }>;
   board: ('X' | 'O' | null)[];       // 9 cells, no placement order
   toMove: 'X' | 'O';
@@ -169,6 +216,9 @@ spectates.
   rematch: { p1: boolean; p2: boolean };
   gameNumber: number;
   forfeitMs: number;
+  matched: boolean;                  // room came from the quick-match queue
+  rated: boolean;                    // this game is rated (fixed at its start; before: will it be)
+  ratingChange: Record<'X' | 'O', { before: number; after: number }> | null; // after a rated game
 }
 ```
 
