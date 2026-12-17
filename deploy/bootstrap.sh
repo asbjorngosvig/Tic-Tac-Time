@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tic Tac Time VPS bootstrap: run ONCE as root on a fresh Ubuntu 24.04 server.
+# Tic Tac Time VPS bootstrap: run ONCE as root on a fresh Ubuntu 24.04 or Debian 13
+# (trixie, also the minimal image) server.
 # Safe to run again: every step checks what is already there.
 #
 #   bash bootstrap.sh "ssh-ed25519 AAAA... you@laptop"     # the key as an argument
@@ -47,12 +48,11 @@ step "Checking the system"
 [ "$(id -u)" -eq 0 ] || die "run this as root (e.g. sudo bash $0 ...)"
 # shellcheck source=/dev/null
 . /etc/os-release
-if [ "${ID:-}" != "ubuntu" ]; then
-  die "this script is for Ubuntu (found ${PRETTY_NAME:-unknown})"
-fi
-if [ "${VERSION_ID:-}" != "24.04" ]; then
-  warn "written for Ubuntu 24.04, found ${VERSION_ID:-?}; continuing"
-fi
+case "${ID:-}:${VERSION_ID:-}" in
+  ubuntu:24.04 | debian:13) ;;
+  ubuntu:* | debian:*) warn "written for Ubuntu 24.04 / Debian 13, found ${PRETTY_NAME:-?}; continuing" ;;
+  *) die "this script is for Ubuntu or Debian (found ${PRETTY_NAME:-unknown})" ;;
+esac
 info "$PRETTY_NAME, $(uname -m), user '$DEPLOY_USER'"
 
 # ---------------------------------------------------------------------------------------------
@@ -88,7 +88,10 @@ fi
 step "Updating packages and installing basics"
 apt-get update -q
 apt-get upgrade "${APT_OPTS[@]}"
-apt_install ca-certificates curl gnupg git ufw fail2ban python3-systemd unattended-upgrades cron
+# Everything used below, since minimal images (e.g. Debian 13 minimal) may lack sudo, adduser
+# or procps (sysctl). python3-systemd: fail2ban's systemd backend (no auth.log on Debian).
+apt_install ca-certificates curl gnupg git sudo adduser procps ufw fail2ban python3-systemd \
+  unattended-upgrades apt-listchanges cron
 
 # ---------------------------------------------------------------------------------------------
 step "Timezone $TIMEZONE"
@@ -156,7 +159,7 @@ sysctl -q -p /etc/sysctl.d/99-swappiness.conf
 
 # ---------------------------------------------------------------------------------------------
 # sshd refuses `sshd -t` / `sshd -T` without its privilege separation directory, which only
-# exists while ssh.service runs (e.g. not when this runs from a web console on 24.04).
+# exists while ssh.service runs (e.g. not when Ubuntu 24.04's socket-activated sshd is idle).
 install -d -m 755 /run/sshd
 ssh_ports="$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' | sort -u | tr '\n' ' ' || true)"
 [ -n "${ssh_ports// /}" ] || die "could not read the SSH port(s) from 'sshd -T'; NOT enabling the firewall"
@@ -185,14 +188,16 @@ APT::Periodic::Unattended-Upgrade "1";
 APT::Periodic::AutocleanInterval "7";
 EOF
 systemctl enable --now unattended-upgrades >/dev/null
-info "enabled (Ubuntu's default: security updates only, no automatic reboot)"
+info "enabled (the distribution's default origins: security updates only, no automatic reboot)"
 
 # ---------------------------------------------------------------------------------------------
 step "fail2ban for sshd"
 cat >/etc/fail2ban/jail.d/sshd.local <<'EOF'
 [sshd]
-enabled  = true
-backend  = systemd
+enabled   = true
+backend   = systemd
+# iptables is always there (ufw depends on it); Debian's default nftables action may not be.
+banaction = iptables-multiport
 maxretry = 5
 findtime = 10m
 bantime  = 1h
@@ -215,15 +220,16 @@ for pkg in docker.io docker-doc docker-compose docker-compose-v2 podman-docker c
 done
 install -m 0755 -d /etc/apt/keyrings
 if [ ! -s /etc/apt/keyrings/docker.asc ]; then
-  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
 fi
 chmod a+r /etc/apt/keyrings/docker.asc
 # An older one-line docker.list (e.g. from get.docker.com) would clash with docker.sources.
 rm -f /etc/apt/sources.list.d/docker.list
+# Ubuntu: UBUNTU_CODENAME (noble); Debian: VERSION_CODENAME (trixie).
 codename="${UBUNTU_CODENAME:-$VERSION_CODENAME}"
 cat >/etc/apt/sources.list.d/docker.sources <<EOF
 Types: deb
-URIs: https://download.docker.com/linux/ubuntu
+URIs: https://download.docker.com/linux/$ID
 Suites: $codename
 Components: stable
 Signed-By: /etc/apt/keyrings/docker.asc
@@ -253,8 +259,9 @@ else
   [ "$(stat -c '%U %a' "$deploy_home/.ssh")" = "$DEPLOY_USER 700" ] || die "$deploy_home/.ssh has wrong owner/mode"
   grep -q NOPASSWD <<<"$(sudo -l -U "$DEPLOY_USER")" || die "$DEPLOY_USER cannot sudo; NOT hardening sshd"
 
-  # Ubuntu's sshd_config includes sshd_config.d/*.conf first and the FIRST value wins, so the
-  # 00- prefix beats e.g. cloud-init's 50-cloud-init.conf (which may enable passwords).
+  # Ubuntu's and Debian's sshd_config both start with `Include /etc/ssh/sshd_config.d/*.conf`,
+  # and the FIRST value wins, so the 00- prefix beats e.g. cloud-init's 50-cloud-init.conf
+  # (which may enable passwords). Checked against `sshd -T` below.
   hardening=/etc/ssh/sshd_config.d/00-hardening.conf
   cat >"$hardening.tmp" <<'EOF'
 # Written by Tic Tac Time's deploy/bootstrap.sh
@@ -270,7 +277,7 @@ EOF
     rm -f "$hardening"
     die "sshd rejected the hardened config; it was removed again, sshd unchanged"
   fi
-  # 24.04 starts ssh.service from ssh.socket; reload it if it is running, otherwise the next
+  # Ubuntu 24.04 starts ssh.service from ssh.socket; reload it if it is running, otherwise the next
   # connection starts it with the new config. Open sessions (this one) stay connected.
   if systemctl is-active --quiet ssh; then
     systemctl reload ssh
@@ -278,6 +285,10 @@ EOF
   effective="$(sshd -T -C user="$DEPLOY_USER",host=localhost,addr=127.0.0.1 2>/dev/null |
     grep -E '^(permitrootlogin|passwordauthentication) ' | tr '\n' ' ')"
   info "effective: $effective"
+  case "$effective" in
+    *"permitrootlogin no"*"passwordauthentication no"*) ;;
+    *) warn "sshd does not report root login and passwords off; check /etc/ssh/sshd_config for settings before its Include line" ;;
+  esac
 fi
 
 # ---------------------------------------------------------------------------------------------
