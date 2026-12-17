@@ -67,6 +67,8 @@
   --cell: var(--surface);
   --cell-hover: #d4eae5;
   --grid: var(--text);
+  /* Keyboard focus inside board squares (≥ 3:1 on --cell in both themes). */
+  --focus: var(--live-strong);
   --shadow: 4px 4px 0 var(--ink);
   --radius: 0;
 
