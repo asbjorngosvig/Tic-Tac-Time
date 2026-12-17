@@ -1,0 +1,57 @@
+# Caddy: the one HTTPS front door for every website on this server.
+# {$VAR} values come from deploy/.env (passed in by compose.yml). Caddy gets and renews the
+# Let's Encrypt certificates by itself once DNS points here.
+#
+# After editing (this file or caddy/sites/*.caddy), check and apply without a restart:
+#   docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
+#   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+{
+	email {$ACME_EMAIL}
+}
+
+# Shared settings for every site: compression and HSTS (browsers will only use HTTPS for the
+# next year). No includeSubDomains/preload: add those only once every subdomain has HTTPS.
+(common) {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+# ---- Tic Tac Time --------------------------------------------------------------------------
+{$TTT_DOMAIN} {
+	import common
+	# WebSockets (Socket.IO) pass through reverse_proxy with no extra settings: Caddy sees the
+	# Upgrade header and keeps the connection open. It also sets X-Forwarded-For to the
+	# visitor's address (ignoring any the visitor sent), which the game reads (TRUST_PROXY=1).
+	reverse_proxy game:3000 {
+		# On `caddy reload`, keep running games' WebSockets open (otherwise every player is
+		# cut off and has to reconnect). Restarting the game container still ends games.
+		stream_close_delay 30m
+	}
+}
+
+# ---- More websites -------------------------------------------------------------------------
+# Put each extra site in its own file in deploy/caddy/sites/ (not tracked by git, so
+# `git pull` never conflicts with it), e.g. deploy/caddy/sites/blog.caddy. Examples:
+#
+# A static site from a folder (/srv/sites on the server is mounted read-only):
+#
+#	blog.example.dk {
+#		import common
+#		root * /srv/sites/blog
+#		file_server
+#	}
+#
+# Another container (its compose file joins the `web` network, see deploy/README.md):
+#
+#	shop.example.dk {
+#		import common
+#		reverse_proxy shop:8080
+#	}
+#
+# Redirect www to the bare domain:
+#
+#	www.example.dk {
+#		redir https://example.dk{uri} permanent
+#	}
+import sites/*.caddy

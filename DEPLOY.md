@@ -201,7 +201,13 @@ the same address, so nothing in the app needs changing.
 
 ---
 
-## B. A small VPS with Docker (e.g. Hetzner)
+## B. A small VPS with Docker (e.g. Hetzner, netcup)
+
+**Ready-made kit: [deploy/README.md](deploy/README.md).** Scripts and a compose file for a
+fresh Ubuntu 24.04 VPS: a bootstrap script (deploy user, firewall, security updates, fail2ban,
+Docker, swap, SSH hardening), Caddy as a shared HTTPS reverse proxy for this and any later
+websites, an update script, daily backups by cron, and an optional workflow that builds the
+image on GitHub. The manual steps below show the same idea by hand.
 
 A VPS is a small Linux server of your own (a few euros a month). The repository's `Dockerfile`
 builds the game and runs `release/` on `node:22-alpine` as a non-root user, with a health check

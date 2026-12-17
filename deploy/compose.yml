@@ -1,0 +1,83 @@
+# Tic Tac Time on a VPS: Caddy (shared HTTPS reverse proxy for every website on the server) in
+# front of the game. Settings come from deploy/.env (copy .env.example). From this folder:
+#   docker compose up -d          start / apply changes
+#   docker compose ps             status (the game has a health check)
+#   docker compose logs -f game   logs
+# See deploy/README.md. Run exactly ONE game container: games live in its memory.
+
+name: ttt
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp' # HTTP/3
+    environment:
+      TTT_DOMAIN: ${TTT_DOMAIN:?set TTT_DOMAIN in deploy/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deploy/.env}
+    volumes:
+      # The folder, not the single file: `git pull` replaces Caddyfile with a new inode, which a
+      # single-file bind mount would never see.
+      - ./caddy:/etc/caddy:ro
+      - /srv/sites:/srv/sites:ro # static websites (see README: "Adding another website")
+      - caddy-data:/data # certificates and keys: keep this volume
+      - caddy-config:/config
+    cap_add:
+      - NET_ADMIN # lets Caddy raise the UDP buffer size for HTTP/3
+    networks:
+      - edge
+      - web
+    mem_limit: 256m
+    logging: *logging
+
+  game:
+    # Built on the server from the repository's Dockerfile by default. To pull a prebuilt image
+    # instead (built by .github/workflows/image.yml), set TTT_IMAGE in .env, e.g.
+    # TTT_IMAGE=ghcr.io/asbjorngosvig/tic-tac-time:main
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: ${TTT_IMAGE:-tic-tac-time:local}
+    restart: unless-stopped
+    environment:
+      # Exactly one proxy (Caddy) in front. Put a CDN (e.g. Cloudflare) in front too → 2.
+      TRUST_PROXY: '1'
+      TTT_MAX_ROOMS: ${TTT_MAX_ROOMS:-5000}
+    volumes:
+      - ttt-data:/data # /data/ttt.sqlite (accounts, ratings) and /data/backups
+    networks:
+      - web # internal only: no published port, no outgoing internet
+    # Peak ~190 MB (idle ~60 MB + 2 × 64 MiB scrypt during logins), see DEPLOY.md. No swap.
+    mem_limit: 384m
+    memswap_limit: 384m
+    stop_grace_period: 10s
+    logging: *logging
+
+networks:
+  # Caddy's network to the outside world. IPv6 on, so IPv6 visitors reach Caddy with their own
+  # address (otherwise Docker's userland proxy would hand Caddy the bridge gateway's IPv4
+  # address, and they would all share one rate-limit budget in the game).
+  edge:
+    enable_ipv6: true
+  # Caddy ↔ apps. Internal: containers on it have no route to the internet. The fixed name lets
+  # other compose projects (more websites) join it with `external: true`.
+  web:
+    name: web
+    internal: true
+
+volumes:
+  ttt-data:
+    name: ttt-data
+  caddy-data:
+    name: caddy-data
+  caddy-config:
+    name: caddy-config
