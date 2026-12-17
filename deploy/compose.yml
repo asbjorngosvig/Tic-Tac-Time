@@ -49,7 +49,8 @@ services:
     image: ${TTT_IMAGE:-tic-tac-time:local}
     restart: unless-stopped
     environment:
-      # Exactly one proxy (Caddy) in front. Put a CDN (e.g. Cloudflare) in front too → 2.
+      # Exactly one proxy (Caddy) in front. Behind Cloudflare too: 2, but ONLY after Caddy
+      # trusts Cloudflare's ranges (see deploy/README.md, "Behind Cloudflare").
       TRUST_PROXY: '1'
       TTT_MAX_ROOMS: ${TTT_MAX_ROOMS:-5000}
     volumes:

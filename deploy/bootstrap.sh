@@ -141,11 +141,11 @@ else
   if [ ! -f /swapfile ]; then
     # fallocate can fail on some filesystems; dd always works (2 GiB, ignoring SWAP_SIZE).
     fallocate -l "$SWAP_SIZE" /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
-    chmod 600 /swapfile
-    mkswap /swapfile >/dev/null
     info "created /swapfile"
   fi
   chmod 600 /swapfile
+  # Always (re)format an inactive swapfile, so a half-made one from an interrupted run works.
+  mkswap /swapfile >/dev/null
   swapon /swapfile
   info "enabled"
 fi
@@ -155,11 +155,20 @@ printf 'vm.swappiness=10\n' >/etc/sysctl.d/99-swappiness.conf
 sysctl -q -p /etc/sysctl.d/99-swappiness.conf
 
 # ---------------------------------------------------------------------------------------------
-step "Firewall (ufw): 22/tcp, 80/tcp, 443/tcp, 443/udp"
+# sshd refuses `sshd -t` / `sshd -T` without its privilege separation directory, which only
+# exists while ssh.service runs (e.g. not when this runs from a web console on 24.04).
+install -d -m 755 /run/sshd
+ssh_ports="$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' | sort -u | tr '\n' ' ' || true)"
+[ -n "${ssh_ports// /}" ] || die "could not read the SSH port(s) from 'sshd -T'; NOT enabling the firewall"
+
+step "Firewall (ufw): SSH (${ssh_ports% }/tcp), 80/tcp, 443/tcp, 443/udp"
 sed -i 's/^IPV6=.*/IPV6=yes/' /etc/default/ufw
 ufw default deny incoming >/dev/null
 ufw default allow outgoing >/dev/null
-ufw allow 22/tcp >/dev/null
+# The port(s) sshd really listens on, so a non-default port can't lock us out.
+for port in $ssh_ports; do
+  ufw allow "$port/tcp" >/dev/null
+done
 ufw allow 80/tcp >/dev/null
 ufw allow 443/tcp >/dev/null
 ufw allow 443/udp >/dev/null # HTTP/3
@@ -256,6 +265,7 @@ PubkeyAuthentication yes
 AuthenticationMethods publickey
 EOF
   mv "$hardening.tmp" "$hardening"
+  install -d -m 755 /run/sshd # see the firewall step
   if ! sshd -t; then
     rm -f "$hardening"
     die "sshd rejected the hardened config; it was removed again, sshd unchanged"
