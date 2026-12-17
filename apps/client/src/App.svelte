@@ -1,5 +1,6 @@
 <script lang="ts">
   import { router } from './lib/router.svelte';
+  import { countPageView } from './lib/analytics';
   import { room } from './lib/room.svelte';
   import { isMuted, setMuted } from './lib/sound';
   import { player } from './lib/account.svelte';
@@ -35,6 +36,10 @@
   $effect(() => {
     const name = router.profileName;
     document.title = name ? `${name} · Tic Tac Time` : TITLES[router.page];
+  });
+
+  $effect(() => {
+    countPageView(router.page, router.profileName !== null);
   });
 </script>
 

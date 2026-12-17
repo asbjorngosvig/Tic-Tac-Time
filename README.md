@@ -95,6 +95,11 @@ pnpm loadtest --url <url> --games 50   # simulated games; server needs TTT_LOADT
 The privacy page (`/privacy`, linked in the footer) lists what is stored. Before launch, set
 `CONTACT_EMAIL` in `apps/client/src/lib/site.ts` so it shows where to ask for account deletion.
 
+Visit counts: set `GOATCOUNTER_CODE` in the same file to your GoatCounter site code (the `xyz` in
+`xyz.goatcounter.com`). Page views are then counted on `SITE_HOST` (tictactime.dk) only, without
+cookies or a third-party script; game ids and player names are replaced by `/game` and
+`/profile/player`. The stats are on your GoatCounter dashboard. `null` turns counting off.
+
 ## Quality
 
 ```bash

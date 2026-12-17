@@ -1,6 +1,6 @@
 <script lang="ts">
   import { router } from '../lib/router.svelte';
-  import { CONTACT_EMAIL } from '../lib/site';
+  import { CONTACT_EMAIL, GOATCOUNTER_CODE } from '../lib/site';
 </script>
 
 <article class="page privacy">
@@ -37,13 +37,24 @@
         <strong>Backups</strong>: daily, kept for 14 days, so a deleted account can stay in a backup
         for up to 14 days.
       </li>
+      {#if GOATCOUNTER_CODE}
+        <li>
+          <strong>Visit counts</strong>: page views are counted with
+          <a href="https://www.goatcounter.com/help/privacy">GoatCounter</a>, without cookies. It
+          sees your IP address but doesn't store it; we see only totals (page, the site you came
+          from, browser, screen size, country). Game ids and names are never sent.
+        </li>
+      {/if}
     </ul>
     <p>We use it only to run games and keep your name and rating.</p>
   </section>
 
   <section aria-labelledby="browser">
     <h2 id="browser">In your browser</h2>
-    <p>No cookies, tracking, ads or analytics. The game keeps a few items in local storage:</p>
+    <p>
+      No cookies, tracking or ads{GOATCOUNTER_CODE ? '' : ' or analytics'}. The game keeps a few
+      items in local storage:
+    </p>
     <dl>
       <dt><code>ttt.sessionToken</code></dt>
       <dd>a random token that keeps you the same player</dd>
