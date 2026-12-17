@@ -9,3 +9,7 @@ release
 
 # SQLite database, if TTT_DB_PATH points into the repo (default is ~/ttt-data/ttt.sqlite)
 data/
+
+# deploy/: server-local settings and extra Caddy sites (the .env rule above covers deploy/.env)
+deploy/caddy/sites/*
+!deploy/caddy/sites/.gitkeep

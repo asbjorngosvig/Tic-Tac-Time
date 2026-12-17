@@ -192,6 +192,8 @@ pnpm build && pnpm start   # production: one Node process serving client + Socke
 pnpm release        # build + assemble release/ (app.js → server.mjs with ALL npm deps bundled,
                     # admin.mjs, public/, package.json, README.txt): copy it anywhere, `node app.js`, no
                     # install. scripts/release.mjs; Dockerfile runs it; deploy guide: DEPLOY.md
+                    # deploy/: VPS kit (bootstrap.sh, compose.yml with Caddy, update.sh,
+                    # install-cron.sh), see deploy/README.md; .github/workflows/image.yml → GHCR
 pnpm backup         # scripts/backup.mjs (also release/backup.mjs): VACUUM INTO a dated copy of
                     # TTT_DB_PATH in TTT_BACKUP_DIR (~/ttt-backups), keeps TTT_BACKUP_KEEP (14)
 ```

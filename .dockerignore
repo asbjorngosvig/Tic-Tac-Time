@@ -11,3 +11,5 @@ data
 .git
 .claude
 .DS_Store
+**/.env
+deploy
