@@ -201,6 +201,12 @@ pnpm backup         # scripts/backup.mjs (also release/backup.mjs): VACUUM INTO 
 pnpm loadtest --url <url> --games 50   # scripts/loadtest.mjs: simulated games, move latency,
                     # errors, server RSS/CPU. Needs TTT_LOADTEST=1 on the server (lifts per-IP
                     # limits, adds /loadtest-stats; test only, never left on). DEPLOY.md "Load testing"
+pnpm selfplay       # scripts/selfplay.mjs: rule checker. Starts the built server on 127.0.0.1:3997
+                    # (TTT_LOADTEST=1, scratch DB), bots play ~320 games (all controls, link + queue,
+                    # resign/rematch/flag/abandon, clock pressure, racing/illegal moves, API fuzz) and
+                    # every room:state is checked against its own model of the rules. --games,
+                    # --concurrency, --seed; --entry <bundle> runs a mutated copy (checker self-test).
+                    # Local only. Exit 1 on any violation; report.json + server.log in the temp dir
 ```
 
 Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
