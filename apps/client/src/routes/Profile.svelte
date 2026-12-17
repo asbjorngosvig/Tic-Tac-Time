@@ -89,7 +89,7 @@
   {:else if !player.session.registered}
     <p class="kicker">Playing as</p>
     <h1 class="page-title name">{player.session.name}</h1>
-    <p class="lede">You're a guest. Add a password to keep this name and play rated matches.</p>
+    <p class="lede">You're a guest. Create an account to keep this name and play rated matches.</p>
 
     <div class="grid">
       <section class="panel box" aria-labelledby="register-title">
