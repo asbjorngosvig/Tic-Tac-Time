@@ -1,6 +1,6 @@
 # Deploy kit: Tic Tac Time on a VPS
 
-For a small Ubuntu 24.04 VPS (e.g. netcup VPS nano: 2 vCores, 2 GB RAM) that can later host
+For a small Ubuntu 24.04 or Debian 13 VPS (e.g. netcup VPS nano: 2 vCores, 2 GB RAM) that can later host
 **several websites**. Caddy is the one HTTPS front door for all of them; each site is its own
 container (or a static folder). Background on the app itself: [DEPLOY.md](../DEPLOY.md).
 
@@ -109,9 +109,10 @@ after editing `.env`).
 
 - **Caddy itself:** `docker compose pull caddy && docker compose up -d caddy` (briefly drops
   all connections; players reconnect automatically).
-- **Ubuntu:** security updates install themselves (no automatic reboot). When
-  `/var/run/reboot-required` exists, `sudo reboot` at a quiet moment; the containers start again
-  by themselves. Docker's own packages update with `sudo apt update && sudo apt upgrade`.
+- **Ubuntu / Debian:** security updates install themselves (no automatic reboot). After a
+  kernel update (Ubuntu: `/var/run/reboot-required` exists; Debian: `uname -r` is older than
+  the newest `linux-image-*` in `dpkg -l`), `sudo reboot` at a quiet moment; the containers start
+  again by themselves. Docker's own packages update with `sudo apt update && sudo apt upgrade`.
 
 ### Prebuilt images (optional, saves the VPS from building)
 
