@@ -15,6 +15,7 @@
     "admin": "pnpm --silent --filter @ttt/server admin",
     "backup": "node scripts/backup.mjs",
     "loadtest": "node scripts/loadtest.mjs",
+    "selfplay": "node scripts/selfplay.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "pnpm -r typecheck",
