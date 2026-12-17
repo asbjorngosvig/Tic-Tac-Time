@@ -25,33 +25,33 @@ No game-breaking bugs found.
 1. **Wrong current password in "Change password" says "Wrong name or password."** — clear bug
    (wrong text). Profile → Change password → enter a wrong current password + any new one →
    "Wrong name or password." The user never typed a name there. Expected something like "Current
-   password is wrong." (`account.svelte.ts` maps `BAD_LOGIN` to the login wording for both forms.)
+   password is wrong." (`account.svelte.ts` maps `BAD_LOGIN` to the login wording for both forms.) **Fixed in 088e366.**
 2. **Recent rated games table is cut off on a phone** (375×812, `/profile` and `/profile/:name`) —
    clear bug. The table is 544 px wide in a 343 px box, so RESULT and RATING (the two columns
    that matter) are off-screen behind a horizontal scroll; at first glance you only see date, control
-   and opponent.
+   and opponent. **Fixed in 088e366.**
 3. **Keyboard focus on a board square is almost invisible** (dark mode, desktop) — clear
    accessibility bug. The focus outline is 3 px cream with a 3 px offset, the same colour as the grid
    lines, so it merges into the grid; I could only find the focused square through devtools. The hover
    ghost piece also doesn't appear on focus. (Didn't check light mode on the board, but the grid
-   and outline both use the text colour there too.)
+   and outline both use the text colour there too.) **Fixed in 088e366.**
 
 ## Confusing UX
 
 4. **"You're still seated in a game that's in progress" on `/play` has no way back to that game**
    — design call. The heading says SEARCH STOPPED but the text below still says "Searching as
-   Alice". A "Back to your game" link would fix the dead end.
+   Alice". A "Back to your game" link would fix the dead end. **Fixed in eb8a81c, 25220c6.**
 5. **A spectator must choose a name before watching** — design call. Opening someone's game link
    in a new browser shows the name dialog over the game; Escape doesn't close it and there's no
-   close button. The same applies to reading `/rules` on a first visit.
+   close button. The same applies to reading `/rules` on a first visit. **Fixed in eb8a81c, 25220c6.**
 6. **Result texts use X/O instead of names**: "X got three in a row.", "O resigned.", "X left the
    game.", spectators see "X WINS". When you are X and won, "X got three in a row" reads
-   oddly — design call.
+   oddly — design call. **Fixed in 25220c6.**
 7. **"New game" on the result card goes to the front page** rather than creating a game — design
-   call; the label suggests one click to a new game.
+   call; the label suggests one click to a new game. **Fixed in 25220c6.**
 8. **The rating shows on the clock faces in casual link games** ("Rating 500" for both) even
    though link games are never rated. Next to the CASUAL tag it's fine, but a newcomer may think the
-   game counts — design call.
+   game counts — design call. **Fixed in 25220c6.**
 9. **Resign's "Click again to resign" lasts 3 s** — fine for people; an AI tester (10–15 s per
    action) can never confirm it. Only matters for automated playtests — design call.
 10. **The quick-match screen doesn't show demand in other controls**: Alice waits in Rapid with
@@ -72,7 +72,7 @@ No game-breaking bugs found.
     line push it down), and the result card on desktop sits on top of the board, covering part of
     the winning line, with Rematch half below the fold — design call.
 16. **Phone (375×812), waiting for an opponent: the invite link is below the empty board**, so the
-    creator has to scroll past the board to find the one thing they need to do — design call.
+    creator has to scroll past the board to find the one thing they need to do — design call. **Fixed in 25220c6.**
 17. **Phone, opponent's clock face while waiting**: "OPPONENT" label, its piece pips and "Waiting…"
     wrap onto separate lines and look misaligned next to the tidy left face — minor visual.
 18. **Phone `/profile`**: three tall rating cards, two of them "No rated games yet", push the one
