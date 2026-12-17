@@ -58,6 +58,14 @@ export class RateLimiter {
     this.hits.set(key, list.slice(-this.limit.max));
   }
 
+  /** Takes back the most recent event for `key` (an attempt that turned out fine). */
+  undo(key: string): void {
+    const list = this.hits.get(key);
+    if (!list) return;
+    list.pop();
+    if (!list.length) this.hits.delete(key);
+  }
+
   /** Counts one event unless `key` is already at the limit; false when refused. */
   take(key: string): boolean {
     if (this.blocked(key)) return false;

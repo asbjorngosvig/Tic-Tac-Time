@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   LEGACY_SCRYPT_PARAMS,
   PasswordHasher,
+  SCRYPT_CONCURRENCY,
+  Semaphore,
   SCRYPT_PARAMS,
   decodeHash,
   encodeHash,
@@ -79,5 +81,63 @@ describe('password hashes', () => {
     const stored = await hasher.hash('full cost');
     expect(stored.hash.startsWith('scrypt$65536$8$1$')).toBe(true);
     expect(await hasher.verify('full cost', stored)).toBe(true);
+  });
+});
+
+describe('Semaphore', () => {
+  it('runs at most max tasks at once, in order, and keeps going after a failure', async () => {
+    const gate = new Semaphore(2);
+    let running = 0;
+    let most = 0;
+    const order: number[] = [];
+    const releases: (() => void)[] = [];
+    const tasks = [0, 1, 2, 3, 4].map((i) =>
+      gate.run(async () => {
+        running++;
+        most = Math.max(most, running);
+        order.push(i);
+        await new Promise<void>((r) => releases.push(r));
+        running--;
+        if (i === 1) throw new Error('boom');
+        return i;
+      }),
+    );
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    await tick();
+    expect(order).toEqual([0, 1]);
+    while (releases.length) {
+      releases.shift()!();
+      await tick();
+    }
+    const results = await Promise.allSettled(tasks);
+    expect(results.map((r) => r.status)).toEqual([
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+      'fulfilled',
+    ]);
+    expect(order).toEqual([0, 1, 2, 3, 4]);
+    expect(most).toBe(2);
+    expect(gate.peak).toBe(2);
+    // All slots are free again.
+    await gate.run(async () => expect(gate.peak).toBe(2));
+  });
+
+  it('a burst of hashes and checks runs at most two scrypts at once', async () => {
+    const gate = new Semaphore(2);
+    const hasher = new PasswordHasher(cheap, gate);
+    const stored = await hasher.hash('pw');
+    const results = await Promise.all([
+      ...Array.from({ length: 8 }, () => hasher.verify('wrong', stored)),
+      ...Array.from({ length: 4 }, () => hasher.verify('x', null)),
+      hasher.verify('pw', stored),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(gate.peak).toBe(2);
+  });
+
+  it('is shared by default: the server allows SCRYPT_CONCURRENCY = 2', () => {
+    expect(SCRYPT_CONCURRENCY).toBe(2);
   });
 });

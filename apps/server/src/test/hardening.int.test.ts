@@ -39,6 +39,34 @@ describe('client IP behind a proxy', () => {
     expect((await failLogins({}, 1))[0]).toBe('BAD_LOGIN');
   });
 
+  it('counts each attempt before hashing, so a parallel burst is cut off at the limit', async () => {
+    h = await createHarness();
+    const b = await h.browser();
+    const burst = await Promise.all(
+      Array.from({ length: 25 }, (_, i) =>
+        b.emit('account:login', { token: b.token, name: `Burst${i}`, password: 'whatever1' }),
+      ),
+    );
+    const errors = burst.map((r) => (r.ok ? 'ok' : r.error));
+    expect(errors.filter((e) => e === 'BAD_LOGIN')).toHaveLength(20);
+    expect(errors.filter((e) => e === 'RATE_LIMITED')).toHaveLength(5);
+  });
+
+  it('does not count successful logins', async () => {
+    h = await createHarness();
+    await h.account('Alice', 'right password');
+    const b = await h.browser();
+    for (let i = 0; i < 25; i++) {
+      expect(
+        await b.emit('account:login', {
+          token: b.token,
+          name: 'Alice',
+          password: 'right password',
+        }),
+      ).toMatchObject({ ok: true });
+    }
+  });
+
   it('ignores a spoofed X-Forwarded-For when TRUST_PROXY is off', async () => {
     h = await createHarness();
     await failLogins({ 'x-forwarded-for': '198.51.100.1' }, 20);
@@ -181,5 +209,24 @@ describe('password upgrades', () => {
     expect(
       await c.emit('account:login', { token: c.token, name: 'Alice', password: 'old password' }),
     ).toMatchObject({ ok: true });
+  });
+});
+
+describe('deleting an account mid-game', () => {
+  it("doesn't record (or throw) when a rated game ends after a player was deleted", async () => {
+    h = await createHarness();
+    const a = await h.account('Alice');
+    const b = await h.account('Bobby');
+    const { x } = await h.quickMatch(a.token, b.token);
+    expect(x.last().rated).toBe(true);
+    const bobby = (await h.app.store.accountByNickname('Bobby'))!;
+    await h.app.store.deleteAccount(bobby.id); // `admin delete Bobby --yes` meanwhile
+    await x.emit('game:resign', {}); // Alice resigns: Bobby "wins"
+    await x.waitFor((s) => s.phase === 'ended', 'ended');
+    await h.app.players.settled();
+    const alice = (await h.app.store.accountByNickname('Alice'))!;
+    expect(await h.app.store.rating(alice.id, 'standard')).toBeNull();
+    expect(await h.app.store.recentGames(alice.id, 10)).toEqual([]);
+    expect(x.last().ratingChange).toBeNull();
   });
 });

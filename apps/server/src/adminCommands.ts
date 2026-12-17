@@ -7,7 +7,8 @@ Usage: admin <command> [args] [--db <path>]
 
   list [prefix]          registered names (starting with prefix, any case)
   rename <old> <new>     rename an account (the new name must follow the name rules)
-  delete <name> --yes    delete an account, its ratings and its rated games
+  delete <name> --yes    delete an account, its ratings and its rated games (opponents keep
+                         their rating; their game counts are recounted without those games)
   block <word>           refuse new names containing <word> (matched like the built-in list:
                          any case, ignoring _ and -, digits read as letters)
   unblock <word>         remove a word added with block
@@ -73,7 +74,8 @@ export async function runAdmin(args: string[], store: Store, io: AdminIo): Promi
       if (!yes) {
         return fail(
           `This deletes ${a.nickname} (id ${a.id}) with ${ratings.length} rating(s) and ${games} ` +
-            `rated game(s); opponents lose those games from their history (their ratings stay). ` +
+            `rated game(s). Opponents lose those games from their history and game counts ` +
+            `(their ratings stay). ` +
             `It can't be undone. Run again with --yes to do it.`,
         );
       }

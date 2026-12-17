@@ -189,10 +189,35 @@ describe('SqliteStore moderation', () => {
     expect(await store.ratings(b.id)).toEqual([]);
     expect(await store.recentGames(a.id, 10)).toEqual([]);
     expect(await store.recentGames(c.id, 10)).toEqual([]);
-    expect((await store.rating(a.id, 'standard'))?.rating).toBe(516);
-    expect((await store.leaderboard('standard', { limit: 10, offset: 0 })).total).toBe(2);
+    // Alice and Carol only played Bobby: their rows had no games left, so they're gone.
+    expect(await store.rating(a.id, 'standard')).toBeNull();
+    expect((await store.leaderboard('standard', { limit: 10, offset: 0 })).total).toBe(0);
     // The name is free again.
     expect(await make('bobby', 'b2')).not.toBeNull();
+  });
+
+  it("recounts opponents' games, wins and losses, keeping their rating", async () => {
+    const a = (await make('Alice'))!;
+    const b = (await make('Bobby'))!;
+    const c = (await make('Carol'))!;
+    await play(a.id, b.id, 516, 484); // Alice beats Bobby
+    await play(c.id, a.id, 520, 496); // Carol beats Alice
+    await play(a.id, c.id, 512, 504); // Alice beats Carol
+    expect(await store.rating(a.id, 'standard')).toMatchObject({ games: 3, wins: 2, losses: 1 });
+    await store.deleteAccount(b.id);
+    expect(await store.rating(a.id, 'standard')).toMatchObject({
+      rating: 512,
+      games: 2,
+      wins: 1,
+      losses: 1,
+    });
+    // Carol never played Bobby: unchanged.
+    expect(await store.rating(c.id, 'standard')).toMatchObject({ games: 2, wins: 1, losses: 1 });
+    const board = await store.leaderboard('standard', { limit: 10, offset: 0 });
+    expect(board.rows.map((r) => [r.nickname, r.games])).toEqual([
+      ['Alice', 2],
+      ['Carol', 2],
+    ]);
   });
 
   it('keeps a blocklist of words', async () => {

@@ -176,13 +176,23 @@ export class PlayerService {
   }
 
   /** True if either the name/account key or the IP has too many recent failed passwords. */
-  private loginBlocked(nameKey: string, ip: string): boolean {
-    return this.limits.loginPerName.blocked(nameKey) || this.limits.loginPerIp.blocked(ip);
-  }
-
-  private loginFailed(nameKey: string, ip: string): void {
+  /**
+   * Counts a password attempt BEFORE the (slow, memory-hungry) hash runs, so a burst of parallel
+   * attempts is refused up front instead of all hashing at once. False if over the limit.
+   * A successful attempt is taken back with `loginSucceeded`, so only failures stay counted.
+   */
+  private startLogin(nameKey: string, ip: string): boolean {
+    if (this.limits.loginPerName.blocked(nameKey) || this.limits.loginPerIp.blocked(ip)) {
+      return false;
+    }
     this.limits.loginPerName.hit(nameKey);
     this.limits.loginPerIp.hit(ip);
+    return true;
+  }
+
+  private loginSucceeded(nameKey: string, ip: string): void {
+    this.limits.loginPerName.undo(nameKey);
+    this.limits.loginPerIp.undo(ip);
   }
 
   /**
@@ -192,13 +202,13 @@ export class PlayerService {
    */
   async login(token: string, name: string, password: string, caller: Caller): Promise<SessionAck> {
     const nameKey = `name:${nicknameKey(name)}`;
-    if (this.loginBlocked(nameKey, caller.ip)) return { ok: false, error: 'RATE_LIMITED' };
+    if (!this.startLogin(nameKey, caller.ip)) return { ok: false, error: 'RATE_LIMITED' };
     const a = await this.store.accountByNickname(name);
     const stored = a ? await this.store.password(a.id) : null;
     if (!a || !(await this.hasher.verify(password, stored))) {
-      this.loginFailed(nameKey, caller.ip);
       return { ok: false, error: 'BAD_LOGIN' };
     }
+    this.loginSucceeded(nameKey, caller.ip);
     if (stored && this.hasher.outdated(stored)) {
       await this.store.setPassword(a.id, await this.hasher.hash(password));
     }
@@ -226,11 +236,11 @@ export class PlayerService {
     const a = await this.accountOf(token);
     if (!a) return { ok: false, error: 'NOT_REGISTERED' };
     const nameKey = `account:${a.id}`;
-    if (this.loginBlocked(nameKey, caller.ip)) return { ok: false, error: 'RATE_LIMITED' };
+    if (!this.startLogin(nameKey, caller.ip)) return { ok: false, error: 'RATE_LIMITED' };
     if (!(await this.hasher.verify(oldPassword, await this.store.password(a.id)))) {
-      this.loginFailed(nameKey, caller.ip);
       return { ok: false, error: 'BAD_LOGIN' };
     }
+    this.loginSucceeded(nameKey, caller.ip);
     if (newPassword.length < PASSWORD_MIN) return { ok: false, error: 'PASSWORD_TOO_SHORT' };
     await this.store.setPassword(a.id, await this.hasher.hash(newPassword));
     await this.store.unlinkOtherTokens(a.id, sha256(token));
@@ -347,6 +357,11 @@ export class PlayerService {
     if (w.profile.accountId === null || l.profile.accountId === null) return;
     const wId = w.profile.accountId;
     const lId = l.profile.accountId;
+    // An account deleted with the admin tool mid-game: nothing to record.
+    if (!(await this.store.accountById(wId)) || !(await this.store.accountById(lId))) {
+      console.log(`rated game in room ${game.roomId} not recorded: a player's account was deleted`);
+      return;
+    }
     // Read the stored ratings, not the room's copy: they may have changed in another room.
     const current = async (accountId: number): Promise<number> =>
       (await this.store.rating(accountId, game.timeControl))?.rating ?? ELO_START;

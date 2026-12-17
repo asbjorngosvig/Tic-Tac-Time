@@ -33,7 +33,11 @@ export interface Store {
   listAccounts(prefix: string): Promise<AccountRow[]>;
   /** Renames an account. False if another account has the new name (any case). */
   renameAccount(accountId: number, nickname: string): Promise<boolean>;
-  /** Deletes the account with its tokens, ratings and every rated game it played. */
+  /**
+   * Deletes the account with its tokens, ratings and every rated game it played. Opponents keep
+   * their rating, but their games/wins/losses are recounted from the games that are left (a
+   * rating row left with no games is removed, so they drop off that leaderboard).
+   */
   deleteAccount(accountId: number): Promise<void>;
   /** Extra blocked words (folded, see `foldNickname`), checked on top of the built-in list. */
   blockedWords(): Promise<string[]>;

@@ -19,6 +19,38 @@ export const SCRYPT_PARAMS: ScryptParams = { N: 2 ** 16, r: 8, p: 1 };
 export const LEGACY_SCRYPT_PARAMS: ScryptParams = { N: 2 ** 14, r: 8, p: 1 };
 
 const KEY_LEN = 64;
+
+/** Runs at most `max` tasks at once; the rest wait in order. */
+export class Semaphore {
+  private active = 0;
+  private readonly waiting: (() => void)[] = [];
+  /** Most tasks seen running at once (for tests). */
+  peak = 0;
+
+  constructor(readonly max: number) {}
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.active >= this.max) await new Promise<void>((r) => this.waiting.push(r));
+    else this.active++;
+    // A released slot is handed straight to the next waiter, so `active` stays counted.
+    this.peak = Math.max(this.peak, this.active);
+    try {
+      return await task();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.active--;
+    }
+  }
+}
+
+/**
+ * At most this many scrypt hashes run at once in the whole process (each takes 128·N·r bytes,
+ * 64 MiB at the default cost), so a burst of logins queues instead of multiplying memory.
+ */
+export const SCRYPT_CONCURRENCY = 2;
+const scryptGate = new Semaphore(SCRYPT_CONCURRENCY);
+
 const PREFIX = 'scrypt';
 
 const scryptAsync = (password: string, salt: Buffer, params: ScryptParams): Promise<Buffer> =>
@@ -67,11 +99,18 @@ export class PasswordHasher {
   // reveal which names exist.
   private readonly dummySalt = randomBytes(16);
 
-  constructor(readonly params: ScryptParams = SCRYPT_PARAMS) {}
+  constructor(
+    readonly params: ScryptParams = SCRYPT_PARAMS,
+    private readonly gate: Semaphore = scryptGate,
+  ) {}
+
+  private scrypt(password: string, salt: Buffer, params: ScryptParams): Promise<Buffer> {
+    return this.gate.run(() => scryptAsync(password, salt, params));
+  }
 
   async hash(password: string): Promise<PasswordHash> {
     const salt = randomBytes(16);
-    const key = await scryptAsync(password, salt, this.params);
+    const key = await this.scrypt(password, salt, this.params);
     return { hash: encodeHash(this.params, key), salt: salt.toString('hex') };
   }
 
@@ -79,10 +118,10 @@ export class PasswordHasher {
   async verify(password: string, stored: PasswordHash | null): Promise<boolean> {
     const decoded = stored ? decodeHash(stored.hash) : null;
     if (!stored || !decoded) {
-      await scryptAsync(password, this.dummySalt, this.params);
+      await this.scrypt(password, this.dummySalt, this.params);
       return false;
     }
-    const actual = await scryptAsync(password, Buffer.from(stored.salt, 'hex'), decoded.params);
+    const actual = await this.scrypt(password, Buffer.from(stored.salt, 'hex'), decoded.params);
     return decoded.key.length === actual.length && timingSafeEqual(decoded.key, actual);
   }
 

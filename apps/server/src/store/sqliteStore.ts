@@ -247,6 +247,23 @@ export function openSqliteStore(path: string): Store {
     deleteRatings: q('DELETE FROM ratings WHERE account_id = ?'),
     deleteGames: q('DELETE FROM games WHERE winner_id = ? OR loser_id = ?'),
     deleteAccount: q('DELETE FROM accounts WHERE id = ?'),
+    opponents: q<{ id: number }>(
+      `SELECT loser_id AS id FROM games WHERE winner_id = ?
+       UNION SELECT winner_id AS id FROM games WHERE loser_id = ?`,
+    ),
+    // Totals from the games that are left (a rating row's counts always match its games).
+    recount: q(
+      `UPDATE ratings SET
+         wins = (SELECT COUNT(*) FROM games g
+                 WHERE g.winner_id = ratings.account_id AND g.time_control = ratings.time_control),
+         losses = (SELECT COUNT(*) FROM games g
+                   WHERE g.loser_id = ratings.account_id AND g.time_control = ratings.time_control),
+         games = (SELECT COUNT(*) FROM games g
+                  WHERE (g.winner_id = ratings.account_id OR g.loser_id = ratings.account_id)
+                    AND g.time_control = ratings.time_control)
+       WHERE account_id = ?`,
+    ),
+    dropEmptyRatings: q('DELETE FROM ratings WHERE account_id = ? AND games = 0'),
     blockedWords: q('SELECT word FROM blocked_words ORDER BY word'),
     addBlocked: q(
       'INSERT INTO blocked_words (word, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING',
@@ -356,7 +373,12 @@ export function openSqliteStore(path: string): Store {
     },
     deleteAccount: async (id) =>
       transaction(() => {
+        const opponents = s.opponents.all(id, id).map((r) => Number(r.id));
         s.deleteGames.run(id, id);
+        for (const o of opponents) {
+          s.recount.run(o);
+          s.dropEmptyRatings.run(o);
+        }
         s.deleteRatings.run(id);
         s.deleteTokens.run(id);
         s.deleteAccount.run(id);
