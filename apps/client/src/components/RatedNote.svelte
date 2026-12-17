@@ -11,10 +11,10 @@
   <p class="rated-note">
     {#if player.session.registered}
       Searching as <strong>{player.session.name}</strong>. Rated in
-      {TIME_CONTROLS[timeControl].name} if your opponent has a password too; casual otherwise.
+      {TIME_CONTROLS[timeControl].name} if your opponent has an account too; casual otherwise.
     {:else}
-      Searching as <strong>{player.session.name}</strong>. Casual game: your name has no password.
-      <a href="/profile" onclick={router.link}>Add one</a> to play rated.
+      Searching as <strong>{player.session.name}</strong>. Casual game: you're playing as a guest.
+      <a href="/profile" onclick={router.link}>Create an account</a> to play rated.
     {/if}
   </p>
 {/if}

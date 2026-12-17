@@ -69,7 +69,7 @@
     }
     if (res.error === 'NAME_REGISTERED') {
       mode = 'login';
-      error = `${name.trim()} has a password. Enter it to log in, or pick another name.`;
+      error = `${name.trim()} is an account. Enter its password to log in, or pick another name.`;
       return;
     }
     error = res.message;
@@ -149,7 +149,7 @@
       </button>
       {#if mode === 'pick'}
         <button class="btn link" type="button" onclick={() => switchMode('login')}>
-          I have a password
+          I have an account
         </button>
       {:else}
         <button class="btn link" type="button" onclick={() => switchMode('pick')}>

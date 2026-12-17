@@ -135,8 +135,7 @@
         </p>
       {:else if player.loaded && !player.session?.registered}
         <p class="mine">
-          <a href="/profile" onclick={router.link}>Add a password to your name</a> to get rated and appear
-          here.
+          <a href="/profile" onclick={router.link}>Create an account</a> to get rated and appear here.
         </p>
       {/if}
 

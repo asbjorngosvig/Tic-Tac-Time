@@ -89,7 +89,7 @@
     <h2 id="recent-title" class="caps section-title">Recent rated games</h2>
     {#if profile.recent.length === 0}
       <p class="empty">
-        No rated games yet. Rated games are quick matches between two players with passwords.
+        No rated games yet. Rated games are quick matches between two players with accounts.
         {#if mine}<a href="/play" onclick={router.link}>Find an opponent</a>.{/if}
       </p>
     {:else}

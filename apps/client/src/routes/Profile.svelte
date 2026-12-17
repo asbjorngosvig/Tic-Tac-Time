@@ -4,7 +4,7 @@
   import { player } from '../lib/account.svelte';
   import { router } from '../lib/router.svelte';
 
-  /** `/profile` (yours: add a password, or your stats) and `/profile/:name` (anyone's). */
+  /** `/profile` (yours: create an account, or your stats) and `/profile/:name` (anyone's). */
   const other = $derived(router.profileName);
 
   // --- Register (add a password) --------------------------------------------
@@ -81,20 +81,20 @@
   {:else if !player.session}
     <p class="kicker">Profile</p>
     <h1 class="page-title">No name yet</h1>
-    <p class="lede">Pick a name to play. You can add a password to it later.</p>
+    <p class="lede">Pick a name to play. You can make it an account later.</p>
     <button class="btn primary" onclick={() => player.openDialog()}>Choose a name</button>
   {:else if !player.session.registered}
     <p class="kicker">Playing as</p>
     <h1 class="page-title name">{player.session.name}</h1>
     <p class="lede">
-      Your name is only yours while you're online. Add a password to keep it for good: quick matches
-      between two players with passwords are rated, and your wins, losses and rating are saved for
-      each time control.
+      You're playing as a guest: your name is only yours while you're online. Create an account to
+      keep it for good: quick matches between two players with accounts are rated, and your wins,
+      losses and rating are saved for each time control.
     </p>
 
     <div class="grid">
       <section class="panel box" aria-labelledby="register-title">
-        <h2 id="register-title">Add a password to save your stats</h2>
+        <h2 id="register-title">Create an account</h2>
         <form onsubmit={register} novalidate>
           <input
             type="text"
@@ -132,28 +132,28 @@
           </div>
           <p class="warning">
             <strong>There is no password reset.</strong> No email, no recovery: if you forget the password,
-            the name and its stats are lost.
+            the account and its stats are lost.
           </p>
           {#if registerError}
             <p id="register-error" class="field-error" role="alert">{registerError}</p>
           {/if}
           <button class="btn primary" type="submit" disabled={registering}>
-            {registering ? 'Saving…' : `Keep ${player.session.name}`}
+            {registering ? 'Saving…' : 'Create account'}
           </button>
         </form>
       </section>
 
       <section class="panel box" aria-labelledby="login-title">
-        <h2 id="login-title">Already have a password?</h2>
-        <p>Log in to your name to get your ratings on this browser.</p>
+        <h2 id="login-title">Already have an account?</h2>
+        <p>Log in to get your ratings on this browser.</p>
         <button class="btn" onclick={() => player.openDialog('login')}>Log in</button>
       </section>
     </div>
   {:else}
     {#if registered}
       <p class="done" role="status">
-        Saved. {player.session.name} is yours now, and quick matches against other players with a password
-        are rated.
+        Account created. {player.session.name} is yours now, and quick matches against other players with
+        an account are rated.
       </p>
     {/if}
     {#key player.session.name}
