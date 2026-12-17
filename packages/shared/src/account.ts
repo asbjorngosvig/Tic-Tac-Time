@@ -48,18 +48,27 @@ const BLOCK_WHOLE = ['fag', 'fags', 'spic', 'spics', 'coon', 'coons', 'nazi', 'n
 
 const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't' };
 
-function fold(nickname: string): string {
+/** Case, `_`/`-` and common digit swaps folded away: how names are matched against blocklists. */
+export function foldNickname(nickname: string): string {
   return nickname
     .toLowerCase()
     .replace(/[_-]/g, '')
     .replace(/[013457]/g, (d) => LEET[d] ?? d);
 }
 
-/** Why `nickname` can't be used, or null if it's fine (uniqueness is checked separately). */
-export function nicknameProblem(nickname: string): NicknameProblem | null {
+/**
+ * Why `nickname` can't be used, or null if it's fine (uniqueness is checked separately).
+ * `extraBlocked`: folded words the server's owner added (`pnpm admin block`); a name containing
+ * one anywhere is unavailable. The client doesn't know them, so only the server passes them.
+ */
+export function nicknameProblem(
+  nickname: string,
+  extraBlocked: readonly string[] = [],
+): NicknameProblem | null {
   if (nickname.length < NICKNAME_MIN || nickname.length > NICKNAME_MAX) return 'length';
   if (!NICKNAME_RE.test(nickname)) return 'chars';
-  const folded = fold(nickname);
+  const folded = foldNickname(nickname);
+  if (extraBlocked.some((w) => w !== '' && folded.includes(w))) return 'unavailable';
   if (RESERVED.has(folded) || RESERVED.has(nickname.toLowerCase())) return 'unavailable';
   if (BLOCK_WHOLE.includes(folded)) return 'unavailable';
   if (BLOCK_ANYWHERE.some((w) => folded.includes(w))) return 'unavailable';

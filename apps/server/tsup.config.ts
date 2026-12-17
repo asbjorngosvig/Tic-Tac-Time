@@ -6,12 +6,13 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 };
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  // The server, and the admin tool for names (`node admin.mjs` in release/).
+  entry: ['src/index.ts', 'src/admin.ts'],
   format: ['esm'],
   platform: 'node',
   // node:sqlite (accounts and ratings) needs Node 22.13+.
   target: 'node22',
-  // One file: release/ ships only this bundle.
+  // One file per entry: release/ ships only these bundles.
   splitting: false,
   clean: true,
   // Self-contained bundle: inline every npm dependency (socket.io, sirv, zod, @ttt/shared), so a

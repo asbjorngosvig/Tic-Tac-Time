@@ -53,9 +53,9 @@ describe('client IP behind a proxy', () => {
     // Another client behind the same proxy has its own budget...
     expect((await failLogins({ 'x-forwarded-for': '198.51.100.2' }, 1))[0]).toBe('BAD_LOGIN');
     // ...and a spoofed entry to the left of the proxy's own doesn't help the limited one.
-    expect(
-      (await failLogins({ 'x-forwarded-for': '6.6.6.6, 198.51.100.1' }, 1))[0],
-    ).toBe('RATE_LIMITED');
+    expect((await failLogins({ 'x-forwarded-for': '6.6.6.6, 198.51.100.1' }, 1))[0]).toBe(
+      'RATE_LIMITED',
+    );
   });
 });
 
@@ -114,9 +114,10 @@ describe('per-IP rate limits', () => {
       ok: false,
       error: 'PASSWORD_TOO_SHORT',
     });
-    expect(
-      await d.emit('account:register', { token: d.token, password: 'long enough' }),
-    ).toEqual({ ok: false, error: 'RATE_LIMITED' });
+    expect(await d.emit('account:register', { token: d.token, password: 'long enough' })).toEqual({
+      ok: false,
+      error: 'RATE_LIMITED',
+    });
     h.clock.advance(59 * MINUTE);
     expect(
       await d.emit('account:register', { token: d.token, password: 'long enough' }),

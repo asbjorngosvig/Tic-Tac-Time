@@ -1,6 +1,4 @@
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import './quietSqlite.js';
@@ -9,6 +7,7 @@ import './quietSqlite.js';
 const { createApp } = await import('./app.js');
 const { openSqliteStore } = await import('./store/sqliteStore.js');
 const { parseTrustProxy } = await import('./clientIp.js');
+const { resolveDbPath } = await import('./dbPath.js');
 
 const version = process.env.TTT_VERSION ?? 'dev';
 
@@ -44,13 +43,15 @@ const staticDir = resolveStaticDir();
 
 // Accounts and ratings. The default lives in the home directory, outside the app and release
 // folders, so replacing a deploy never touches it.
-const dbPath = resolve(process.env.TTT_DB_PATH ?? join(homedir(), 'ttt-data', 'ttt.sqlite'));
+const dbPath = resolveDbPath();
 // Behind a reverse proxy (Passenger, nginx, Caddy, Railway) every connection comes from the
 // proxy; TRUST_PROXY says how many proxy hops to trust for X-Forwarded-For.
 const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
 const maxRooms = Number(process.env.TTT_MAX_ROOMS ?? 5000);
 if (!Number.isInteger(maxRooms) || maxRooms < 1) {
-  throw new Error(`TTT_MAX_ROOMS must be a positive whole number, got "${process.env.TTT_MAX_ROOMS}"`);
+  throw new Error(
+    `TTT_MAX_ROOMS must be a positive whole number, got "${process.env.TTT_MAX_ROOMS}"`,
+  );
 }
 const store = openSqliteStore(dbPath);
 const app = createApp({ staticDir, store, trustProxy, maxRooms });

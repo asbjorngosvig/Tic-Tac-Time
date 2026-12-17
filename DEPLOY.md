@@ -59,6 +59,56 @@ Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** whe
 (`node:sqlite`), which needs no install and no native module, so the release still has no
 `node_modules`.
 
+### Configuration
+
+Two more optional environment variables, besides the ones in the table above:
+
+- **`TRUST_PROXY`**: **set it to `1` behind a reverse proxy** (Passenger, nginx, Caddy,
+  Railway, Cloudflare). The server then reads each player's IP from `X-Forwarded-For`. Use `2`
+  if there are two proxies in a row (e.g. Cloudflare in front of nginx). Leave it unset when
+  players connect straight to Node, or anyone could fake their IP.
+- **`TTT_MAX_ROOMS`**: most rooms at once (default `5000`). Past it, "Create a game" answers
+  "the server is full" until old rooms expire. Quick-match pairings still get their room.
+
+Why `TRUST_PROXY` matters: the server limits abuse **per IP address**. Without it, behind a
+proxy every player has the proxy's address and shares one budget, so one busy player could lock
+everyone out. Check the startup log: it prints `Client IPs: X-Forwarded-For, 1 trusted proxy
+hop(s)` when it's on.
+
+The limits (per IP unless noted; over a limit the client shows "wait and try again"):
+
+| What                          | Limit                   |
+| ----------------------------- | ----------------------- |
+| Wrong passwords, per name     | 5 a minute              |
+| Wrong passwords, per IP       | 20 a minute (all names) |
+| Create a game (`room:create`) | 10 a minute             |
+| Pick a name (`name:set`)      | 10 a minute             |
+| Add a password (register)     | 3 an hour               |
+| Find opponent (`queue:join`)  | 30 a minute             |
+
+Passwords are hashed with scrypt (N = 2^16, r = 8, p = 1: about a quarter of a second and
+64 MiB of memory per login on a modest PC). The cost is stored with each hash, so it can be
+raised later; older hashes are upgraded on the next successful login.
+
+**Moderating names.** `admin.mjs` in the release folder (or `pnpm admin` in the repository)
+works directly on the database. Run it with the same `TTT_DB_PATH` as the app (or pass
+`--db <path>`):
+
+```bash
+node admin.mjs list [prefix]          # registered names
+node admin.mjs rename <old> <new>     # the new name must follow the name rules
+node admin.mjs delete <name> --yes    # the account, its ratings and its rated games
+node admin.mjs block <word>           # refuse new names that contain <word>
+node admin.mjs unblock <word>         # and: node admin.mjs blocked
+```
+
+It is safe to run **while the app is running**: the database uses SQLite's WAL mode and both
+sides wait up to 5 seconds for each other's write lock instead of failing. A rename shows the
+next time that player's name is looked up (e.g. when they join a game); a deleted account's
+browsers are logged out. `block` also prints the registered names that already contain the word,
+so you can rename or delete them. Unregistered names live only in the app's memory: `block` keeps
+new ones out, and one already in use disappears when its owner leaves.
+
 ---
 
 ## A. Shared web hosting with Node.js + SSH (Passenger-style)

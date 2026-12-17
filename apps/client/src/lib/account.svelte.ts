@@ -149,7 +149,10 @@ class PlayerStore {
     if (res.ok) this.apply(res.session);
     // Registering is limited per hour, not per minute.
     if (!res.ok && res.error === 'RATE_LIMITED') {
-      return { ...res, message: 'Too many new accounts from your connection. Try again in an hour.' };
+      return {
+        ...res,
+        message: 'Too many new accounts from your connection. Try again in an hour.',
+      };
     }
     return res;
   }

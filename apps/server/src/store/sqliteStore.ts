@@ -139,6 +139,14 @@ const MIGRATIONS: string[] = [
   CREATE INDEX games_winner ON games(winner_id, ended_at DESC);
   CREATE INDEX games_loser ON games(loser_id, ended_at DESC);
   `,
+  // v4: words the owner blocked with `pnpm admin block` (folded: lowercase, no _ or -, digits
+  // swapped for letters). New names containing one are refused.
+  `
+  CREATE TABLE blocked_words (
+    word       TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 // Loaded with require() when first used, not with a static import: a bundler would hoist a static
@@ -179,6 +187,9 @@ export function openSqliteStore(path: string): Store {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new (loadSqlite())(path);
   db.exec('PRAGMA foreign_keys = ON');
+  // The admin tool may write while the server runs (a separate process): wait for the other
+  // writer's lock instead of failing with SQLITE_BUSY.
+  db.exec('PRAGMA busy_timeout = 5000');
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
   migrate(db);
 
@@ -227,6 +238,20 @@ export function openSqliteStore(path: string): Store {
        ON CONFLICT(token_hash) DO UPDATE SET account_id = excluded.account_id,
          created_at = excluded.created_at`,
     ),
+    listAccounts: q(
+      `SELECT * FROM accounts WHERE substr(nickname_key, 1, length(?)) = ?
+       ORDER BY nickname_key`,
+    ),
+    rename: q('UPDATE accounts SET nickname = ?, nickname_key = ? WHERE id = ?'),
+    deleteTokens: q('DELETE FROM account_tokens WHERE account_id = ?'),
+    deleteRatings: q('DELETE FROM ratings WHERE account_id = ?'),
+    deleteGames: q('DELETE FROM games WHERE winner_id = ? OR loser_id = ?'),
+    deleteAccount: q('DELETE FROM accounts WHERE id = ?'),
+    blockedWords: q('SELECT word FROM blocked_words ORDER BY word'),
+    addBlocked: q(
+      'INSERT INTO blocked_words (word, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING',
+    ),
+    removeBlocked: q('DELETE FROM blocked_words WHERE word = ?'),
     rating: q('SELECT * FROM ratings WHERE account_id = ? AND time_control = ?'),
     ratings: q('SELECT * FROM ratings WHERE account_id = ?'),
     upsertRating: q(
@@ -316,6 +341,29 @@ export function openSqliteStore(path: string): Store {
     unlinkOtherTokens: async (accountId, keep) => {
       s.unlinkOthers.run(accountId, keep);
     },
+    listAccounts: async (prefix) => {
+      const p = nicknameKey(prefix);
+      return s.listAccounts.all(p, p).map(toAccount);
+    },
+    renameAccount: async (id, nickname) => {
+      try {
+        s.rename.run(nickname, nicknameKey(nickname), id);
+        return true;
+      } catch (err) {
+        if (isUniqueViolation(err)) return false;
+        throw err;
+      }
+    },
+    deleteAccount: async (id) =>
+      transaction(() => {
+        s.deleteGames.run(id, id);
+        s.deleteRatings.run(id);
+        s.deleteTokens.run(id);
+        s.deleteAccount.run(id);
+      }),
+    blockedWords: async () => s.blockedWords.all().map((r) => String(r.word)),
+    addBlockedWord: async (word, now) => Number(s.addBlocked.run(word, now).changes) > 0,
+    removeBlockedWord: async (word) => Number(s.removeBlocked.run(word).changes) > 0,
     rating: async (accountId, tc) => {
       const r = s.rating.get(accountId, tc);
       return r ? toRating(r) : null;

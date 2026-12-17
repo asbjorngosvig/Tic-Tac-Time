@@ -125,7 +125,8 @@ export class PlayerService {
    * Taking a new name counts against the caller's IP (`nameSet`).
    */
   async setName(token: string, name: string, caller: Caller): Promise<SessionAck> {
-    const problem = nicknameProblem(name);
+    // Read every time (a tiny table): the admin tool may change it while the server runs.
+    const problem = nicknameProblem(name, await this.store.blockedWords());
     if (problem) {
       return {
         ok: false,

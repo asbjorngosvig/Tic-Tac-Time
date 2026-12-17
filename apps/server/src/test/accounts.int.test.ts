@@ -43,6 +43,18 @@ describe('picking a name', () => {
     expect(await set('Admin')).toEqual({ ok: false, error: 'NICKNAME_UNAVAILABLE' });
   });
 
+  it('refuses names containing a word the owner blocked (admin block)', async () => {
+    await h.app.store.addBlockedWord('zonk', 0);
+    const a = await h.browser();
+    expect(await a.emit('name:set', { token: a.token, name: 'Big_Z0nk' })).toEqual({
+      ok: false,
+      error: 'NICKNAME_UNAVAILABLE',
+    });
+    expect(await a.emit('name:set', { token: a.token, name: 'Bigzonc' })).toMatchObject({
+      ok: true,
+    });
+  });
+
   it('refuses a name another connected player is using, in any case', async () => {
     await h.named('Alice');
     const b = await h.browser();

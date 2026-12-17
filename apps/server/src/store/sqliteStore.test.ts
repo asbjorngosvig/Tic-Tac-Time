@@ -146,3 +146,89 @@ describe('SqliteStore file', () => {
     }
   });
 });
+
+describe('SqliteStore moderation', () => {
+  it('lists accounts by name prefix, any case, in name order', async () => {
+    await make('bob');
+    await make('Alice');
+    await make('alfred');
+    expect((await store.listAccounts('')).map((a) => a.nickname)).toEqual([
+      'alfred',
+      'Alice',
+      'bob',
+    ]);
+    expect((await store.listAccounts('AL')).map((a) => a.nickname)).toEqual(['alfred', 'Alice']);
+    expect(await store.listAccounts('zz')).toEqual([]);
+    // LIKE wildcards are plain characters here.
+    expect(await store.listAccounts('%')).toEqual([]);
+  });
+
+  it('renames, refusing a name another account has (any case)', async () => {
+    const a = (await make('Alice'))!;
+    await make('Bobby');
+    expect(await store.renameAccount(a.id, 'bobby')).toBe(false);
+    expect(await store.renameAccount(a.id, 'Alicia')).toBe(true);
+    expect((await store.accountByNickname('ALICIA'))?.id).toBe(a.id);
+    expect(await store.accountByNickname('Alice')).toBeNull();
+    // The token and password stay with the account.
+    expect((await store.accountByTokenHash('tok-Alice'))?.nickname).toBe('Alicia');
+    expect(await store.password(a.id)).toEqual(pw('Alice'));
+    // Case-only renames are fine.
+    expect(await store.renameAccount(a.id, 'ALICIA')).toBe(true);
+  });
+
+  it('deletes an account with its tokens, ratings and games; opponents keep their ratings', async () => {
+    const a = (await make('Alice'))!;
+    const b = (await make('Bobby'))!;
+    const c = (await make('Carol'))!;
+    await play(a.id, b.id, 516, 484);
+    await play(b.id, c.id, 500, 484);
+    await store.deleteAccount(b.id);
+    expect(await store.accountById(b.id)).toBeNull();
+    expect(await store.accountByTokenHash('tok-Bobby')).toBeNull();
+    expect(await store.ratings(b.id)).toEqual([]);
+    expect(await store.recentGames(a.id, 10)).toEqual([]);
+    expect(await store.recentGames(c.id, 10)).toEqual([]);
+    expect((await store.rating(a.id, 'standard'))?.rating).toBe(516);
+    expect((await store.leaderboard('standard', { limit: 10, offset: 0 })).total).toBe(2);
+    // The name is free again.
+    expect(await make('bobby', 'b2')).not.toBeNull();
+  });
+
+  it('keeps a blocklist of words', async () => {
+    expect(await store.blockedWords()).toEqual([]);
+    expect(await store.addBlockedWord('zonk', 1)).toBe(true);
+    expect(await store.addBlockedWord('zonk', 2)).toBe(false);
+    expect(await store.addBlockedWord('abc', 3)).toBe(true);
+    expect(await store.blockedWords()).toEqual(['abc', 'zonk']);
+    expect(await store.removeBlockedWord('zonk')).toBe(true);
+    expect(await store.removeBlockedWord('zonk')).toBe(false);
+    expect(await store.blockedWords()).toEqual(['abc']);
+  });
+});
+
+describe('SqliteStore shared with the admin tool', () => {
+  it('lets a second connection (the admin tool) write while the server has the file open', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttt-admin-'));
+    const path = join(dir, 'ttt.sqlite');
+    const server = openSqliteStore(path);
+    try {
+      const a = (await server.createAccount({
+        nickname: 'Alice',
+        tokenHash: 'tok',
+        password: pw('a'),
+        now: 1,
+      }))!;
+      const admin = openSqliteStore(path);
+      expect(await admin.renameAccount(a.id, 'Alicia')).toBe(true);
+      expect(await admin.addBlockedWord('zonk', 2)).toBe(true);
+      admin.close();
+      // The running server sees the changes on its next query.
+      expect((await server.accountByTokenHash('tok'))?.nickname).toBe('Alicia');
+      expect(await server.blockedWords()).toEqual(['zonk']);
+    } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -17,8 +17,9 @@ const at = (p) => `${root}${p}`;
 const out = at('release');
 
 const serverBundle = at('apps/server/dist/index.js');
+const adminBundle = at('apps/server/dist/admin.js');
 const clientDist = at('apps/client/dist');
-for (const p of [serverBundle, clientDist]) {
+for (const p of [serverBundle, adminBundle, clientDist]) {
   if (!existsSync(p))
     throw new Error(`Missing ${p}: run \`pnpm build\` first (or use \`pnpm release\`).`);
 }
@@ -29,6 +30,8 @@ mkdirSync(out);
 
 // The real server: an ES module with every npm dependency bundled in.
 cpSync(serverBundle, `${out}/server.mjs`);
+// The admin tool for registered names (`node admin.mjs help`), also self-contained.
+cpSync(adminBundle, `${out}/admin.mjs`);
 // The built client; server.mjs serves `public/` next to itself (STATIC_DIR overrides it).
 cpSync(clientDist, `${out}/public`, { recursive: true });
 
@@ -73,6 +76,7 @@ Health:    GET /healthz  ->  "ok"
 Files
   app.js        startup file (Passenger's default name); it loads server.mjs
   server.mjs    the server, with all its dependencies bundled in
+  admin.mjs     admin tool for registered names: node admin.mjs help
   public/       the game's web page (HTML, JS, CSS, fonts, sounds)
   package.json  name, Node version, "npm start"
 
@@ -83,6 +87,14 @@ Environment variables (all optional)
   TTT_DB_PATH   SQLite file for accounts and ratings (default: ttt-data/ttt.sqlite in the
                 home directory). Keep it OUTSIDE this folder, so uploading a new release
                 never overwrites it. Back it up by copying the file.
+  TRUST_PROXY   behind a reverse proxy (Passenger, nginx, Caddy, Railway): set to 1 (or the
+                number of proxies), so rate limits see each player's IP from X-Forwarded-For
+                instead of the proxy's. Leave unset when clients connect directly.
+  TTT_MAX_ROOMS most rooms at once (default 5000); creating more answers "server is full".
+
+Moderating names
+  node admin.mjs list [prefix] | rename <old> <new> | delete <name> --yes | block <word>
+  Uses TTT_DB_PATH like the server (set the same value). Safe while the server runs.
 
 Rules for hosting
   * Run exactly ONE instance. Games live in the server's memory.

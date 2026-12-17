@@ -28,6 +28,20 @@ export interface Store {
   /** Unlinks every token of the account except `keepTokenHash` (logs other browsers out). */
   unlinkOtherTokens(accountId: number, keepTokenHash: string): Promise<void>;
 
+  // --- Moderation (the `admin` tool) --------------------------------------
+  /** Accounts whose name starts with `prefix` (any case), by name. */
+  listAccounts(prefix: string): Promise<AccountRow[]>;
+  /** Renames an account. False if another account has the new name (any case). */
+  renameAccount(accountId: number, nickname: string): Promise<boolean>;
+  /** Deletes the account with its tokens, ratings and every rated game it played. */
+  deleteAccount(accountId: number): Promise<void>;
+  /** Extra blocked words (folded, see `foldNickname`), checked on top of the built-in list. */
+  blockedWords(): Promise<string[]>;
+  /** Adds a folded word; false if it was already there. */
+  addBlockedWord(word: string, now: number): Promise<boolean>;
+  /** False if it wasn't there. */
+  removeBlockedWord(word: string): Promise<boolean>;
+
   // --- Ratings & games ----------------------------------------------------
   /** The account's rating in `tc`, or null if it has no rated games there. */
   rating(accountId: number, tc: TimeControlId): Promise<RatingRow | null>;
