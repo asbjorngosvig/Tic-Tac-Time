@@ -43,8 +43,11 @@ fi
 # Read KEY=value from .env without executing it (compose's own parser reads it for compose).
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" .env | tail -n 1 || true)"
+  line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" .env | tail -n 1 || true)"
   line="${line#*=}"
+  line="${line%%[[:space:]]#*}" # inline comment ( # ...)
+  line="${line#"${line%%[![:space:]]*}"}" # leading whitespace
+  line="${line%"${line##*[![:space:]]}"}" # trailing whitespace
   line="${line%\"}"
   line="${line#\"}"
   line="${line%\'}"

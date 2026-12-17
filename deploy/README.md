@@ -224,7 +224,38 @@ docker stats --no-stream             # memory per container
   ports, which is why only Caddy publishes any. Don't add `ports:` to other containers.
 - **Volumes:** `ttt-data` (database + backups) and `caddy-data` (certificates). The weekly
   prune never touches volumes; never add `--volumes`, and don't run `docker compose down -v`.
-- **`TRUST_PROXY=1`** is right as long as Caddy is the only proxy. Put Cloudflare (proxied) in
-  front and it must become `2`; see DEPLOY.md.
+- **`TRUST_PROXY=1`** is right as long as Caddy is the only proxy. See "Behind Cloudflare"
+  below before putting a CDN in front.
+- **Images are amd64 only** (`linux/amd64` in `image.yml`), which fits the netcup VPS nano
+  (x86). On an ARM server, build on the server (leave `TTT_IMAGE` empty) or add `linux/arm64`
+  plus `docker/setup-qemu-action` to the workflow.
 - **Let's Encrypt limits:** repeated failed attempts (DNS not pointing here yet) can be rate
   limited for an hour. Fix DNS first, then `docker compose restart caddy`.
+
+### Behind Cloudflare (proxied, orange cloud)
+
+By default Caddy **replaces** `X-Forwarded-For` with the address that connected to it. Behind
+Cloudflare that is a Cloudflare server, so every player would share Cloudflare's addresses.
+Just setting `TRUST_PROXY=2` does not fix that. Do both:
+
+1. Make Caddy trust Cloudflare, so it **appends** to Cloudflare's `X-Forwarded-For` instead of
+   replacing it. In the global options block at the top of `caddy/Caddyfile`:
+
+   ```
+   {
+   	email {$ACME_EMAIL}
+   	servers {
+   		trusted_proxies static <every range from https://www.cloudflare.com/ips-v4 and /ips-v6>
+   	}
+   }
+   ```
+
+   (Or build Caddy with the `caddy-cloudflare-ip` module and use `trusted_proxies cloudflare`,
+   which keeps the list current. A static list must be updated when Cloudflare changes it.)
+
+2. Set `TRUST_PROXY: '2'` in `compose.yml`, then reload Caddy and run `update.sh --no-pull`.
+
+Visitors who skip Cloudflare and connect straight to the server's IP are not spoofable: Caddy
+doesn't trust them, so it replaces their header with their real address, and the game takes
+the leftmost entry when there are fewer than 2. Allow 80/443 only from Cloudflare's ranges if
+you want all traffic to go through Cloudflare.

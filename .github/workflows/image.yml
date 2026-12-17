@@ -45,7 +45,8 @@ jobs:
           sha="$(git rev-parse HEAD)"
           {
             echo "tags<<EOF"
-            echo "$image:main"
+            # :main only for main (workflow_run always runs on main; a manual run may not).
+            if [ "$GITHUB_REF" = refs/heads/main ]; then echo "$image:main"; fi
             echo "$image:sha-${sha:0:12}"
             echo "EOF"
             echo "sha=$sha"
@@ -62,7 +63,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/amd64 # amd64 only: see deploy/README.md
           push: true
           tags: ${{ steps.tags.outputs.tags }}
           labels: |
