@@ -56,11 +56,13 @@ apps/server/src/
   admin.ts      `pnpm admin` / release `node admin.mjs`: list/rename/delete/block/unblock/blocked
                 on the DB (logic in adminCommands.ts, tested); safe while the server runs
   clientIp.ts   parseTrustProxy(TRUST_PROXY) → hop count; clientIp(handshake, hops): socket
-                address, or the X-Forwarded-For entry `hops` from the right
+                address, or the X-Forwarded-For entry `hops` from the right, as a rateKey
+                (::ffff:-mapped → IPv4, other IPv6 → its /64 prefix)
   rateLimit.ts  RateLimiter (sliding window per key, prunes idle keys), DEFAULT_RATE_LIMITS,
                 createRateLimiters; one set per app, shared by PlayerService and socket.ts
   password.ts   PasswordHasher: scrypt N=2^16 r=8 p=1, hash column `scrypt$N$r$p$hex` (bare hex
-                = legacy N=2^14), outdated() → re-hash on login, dummy hash at the same cost
+                = legacy N=2^14), outdated() → re-hash on login, dummy hash at the same cost;
+                every hash goes through a process-wide Semaphore(SCRYPT_CONCURRENCY = 2)
   quietSqlite.ts  drops node:sqlite's ExperimentalWarning (also a Vitest setup file)
   app.ts        createApp({store?, trustProxy?, rateLimits?, maxRooms?, scryptParams?}): http server + sirv (serves the built client with a fallback
                 for page routes) + Socket.IO + /healthz; store defaults to in-memory SQLite
@@ -96,7 +98,9 @@ apps/server/src/
                 h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings/hardening
                 .int.test.ts
 apps/client/src/
-  main.ts, App.svelte (header chips, mute toggle, page switch), app.css (pixel-arcade design
+  main.ts (imports the self-hosted @fontsource fonts; no Google Fonts, licences in
+                public/fonts/), App.svelte (header chips, mute toggle, page switch, quiet
+                Privacy footer link), app.css (pixel-arcade design
                 system: colour tokens incl. `--a-*`, `--font-pixel` Silkscreen + `--font-term`
                 VT323 (<link>ed in index.html), shared classes `.page .page-title .kicker .lede
                 .panel .btn .btn.primary(.big) .btn.danger .chip .chip.locked .dither-top .blink
@@ -107,7 +111,8 @@ apps/client/src/
                 registered → own profile + change password + log out; /profile/:name: anyone
                 registered),
                 Leaderboards (tabs per control, one ranked table, own row
-                highlighted), Reserved (404 only),
+                highlighted), Privacy (/privacy: what's stored, storage keys, deletion
+                contact from lib/site.ts CONTACT_EMAIL, TODO for the owner), Reserved (404 only),
                 Game (clock case, board, scoresheet, resign, invite), Queue (/play: searching
                 screen, elapsed time, players searching, Cancel)
   components/   TimeControlPicker (radio group, bind:value; in CreateGame and Queue), Board,
@@ -178,7 +183,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (189 tests)
+pnpm test           # Vitest projects: shared + server (200 tests)
 pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
@@ -187,6 +192,8 @@ pnpm build && pnpm start   # production: one Node process serving client + Socke
 pnpm release        # build + assemble release/ (app.js → server.mjs with ALL npm deps bundled,
                     # admin.mjs, public/, package.json, README.txt): copy it anywhere, `node app.js`, no
                     # install. scripts/release.mjs; Dockerfile runs it; deploy guide: DEPLOY.md
+pnpm backup         # scripts/backup.mjs (also release/backup.mjs): VACUUM INTO a dated copy of
+                    # TTT_DB_PATH in TTT_BACKUP_DIR (~/ttt-backups), keeps TTT_BACKUP_KEEP (14)
 ```
 
 Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
@@ -202,7 +209,9 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
   (`NAME_GRACE_MS`). `name:set` → `NAME_REGISTERED` (log in instead) or `NAME_IN_USE`.
   `account:register {password}` (≥ 8 chars) makes the current name an account: stats are saved
   from then on. `account:login` links the token (other tokens stay logged in); failures are
-  limited to 5/min per name and 20/min per IP (not per socket: reconnecting doesn't reset it). `account:logout` unlinks; picking another name
+  limited to 5/min per name and 20/min per IP (not per socket: reconnecting doesn't reset it).
+  Each attempt counts BEFORE hashing (a success is taken back with `RateLimiter.undo`), so a
+  parallel burst is refused at the limit. `account:logout` unlinks; picking another name
   while logged in also logs out. `account:changePassword` (old + new) logs out every other
   token. No recovery codes and no reset: a forgotten password means a lost account. The server
   stores scrypt hashes with per-account salts and SHA-256 hashes of tokens, never raw values,
@@ -215,7 +224,9 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
 - **Moderation:** `pnpm admin` works on the DB directly. Blocked words are stored folded in the
   `blocked_words` table (migration v4) and read on every `name:set` (no cache, so the admin tool
   takes effect immediately). `delete` removes the account's tokens, ratings and every rated game
-  it played (opponents keep their ratings).
+  it played; opponents keep their rating but games/wins/losses are recounted from the games left
+  (a row with none left is removed). A rated game that ends after a player was deleted isn't
+  recorded (`recordRated` checks both accounts still exist).
 - **Ratings:** basic Elo per time control: start 500, K = 32 for everyone, rounded to whole
   numbers, floor 100 (equal ratings → ±16). A game is rated only in a `matched` (quick-match)
   room with two **different** registered, logged-in players seated, decided when each game starts (rematches
@@ -265,13 +276,16 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
   replace it.
 - Line endings: `.gitattributes` forces LF (the machine has `core.autocrlf=true`); Prettier
   fails on CRLF files, so run `pnpm format` if a merge leaves CRLF behind.
+- If you add a localStorage/sessionStorage key or store a new kind of data, update
+  `routes/Privacy.svelte`.
 - Small text must stay readable: pixel-font text ≥ 0.75rem and ≥ 4.5:1 contrast (QA checks it).
 - `node:sqlite` needs Node ≥ 22.13 (no flag) and prints an ExperimentalWarning; `quietSqlite.ts`
   filters it. Keep `sqliteStore.ts` loading it through `createRequire`, not a static import: the
   bundler hoists static imports above the filter. tsup `target: 'node22'`, `splitting: false`.
-- **Behind a reverse proxy set `TRUST_PROXY=1`** (2 for two proxies). Without it every player
-  has the proxy's IP and shares one rate-limit budget. Never set it when clients connect
-  directly: X-Forwarded-For is client-controlled then.
+- **Behind a reverse proxy set `TRUST_PROXY` to exactly the number of proxies** (usually 1).
+  Fewer → every player has the proxy's IP and shares one rate-limit budget; more (or set when
+  clients connect directly) → the IP is spoofable via X-Forwarded-For.
+- Memory: idle ~55–60 MB plus at most 2 × 64 MiB of scrypt during logins (~190 MB peak).
 - The SQLite connection sets `busy_timeout = 5000` (and WAL for files) so the admin tool can
   write while the server runs; keep server transactions synchronous (no `await` inside) so
   locks are held only briefly.

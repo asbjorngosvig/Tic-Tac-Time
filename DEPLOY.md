@@ -16,11 +16,13 @@ pnpm release      # builds the client and server, then fills release/
 | `app.js`       | the startup file (Passenger's default name); it loads `server.mjs` |
 | `server.mjs`   | the server, with all of its npm dependencies bundled in (~1.4 MB)  |
 | `public/`      | the game's web page (HTML, JS, CSS, fonts, sounds)                 |
+| `backup.mjs`   | backs up the database (see "Backups")                              |
 | `package.json` | name, required Node version (≥ 22.13), `npm start` = `node app.js` |
 | `README.txt`   | a short version of this page                                       |
 
-Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** when idle, so a
-384 MB limit leaves plenty of room.
+Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** when idle. Logins
+briefly add up to **2 × 64 MiB** (password hashing; at most two run at once, the rest queue),
+so the peak is about **190 MB**: a 384 MB limit still leaves room. Don't go below 256 MB.
 
 ## Things that are true for every host
 
@@ -45,8 +47,8 @@ Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** whe
   the app), which is outside the folder you upload releases into, so uploading a new version
   can never overwrite or delete it. The folder and file are created on first start, and the
   startup log prints the path (`Accounts and ratings: …`). Set `TTT_DB_PATH` to put it
-  elsewhere (Docker uses `/data/ttt.sqlite` on a volume). Back it up by copying the file
-  (together with any `ttt.sqlite-wal` next to it, or while the app is stopped).
+  elsewhere (Docker uses `/data/ttt.sqlite` on a volume). Back it up with `backup.mjs`; see
+  "Backups" below.
 - **Health check:** `GET /healthz` answers `ok`. Use it to check that the app is up.
 - **Logs:** on start the server prints one line with its version, port and web-page folder,
   for example `Tic Tac Time 0.1.0 listening on http://0.0.0.0:3000 (node v22.13.1, static …)`.
@@ -63,10 +65,12 @@ Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** whe
 
 Two more optional environment variables, besides the ones in the table above:
 
-- **`TRUST_PROXY`**: **set it to `1` behind a reverse proxy** (Passenger, nginx, Caddy,
-  Railway, Cloudflare). The server then reads each player's IP from `X-Forwarded-For`. Use `2`
-  if there are two proxies in a row (e.g. Cloudflare in front of nginx). Leave it unset when
-  players connect straight to Node, or anyone could fake their IP.
+- **`TRUST_PROXY`**: behind a reverse proxy (Passenger, nginx, Caddy, Railway, Cloudflare),
+  **set it to exactly the number of proxies in front of the app**: usually `1`, or `2` for two
+  in a row (e.g. Cloudflare in front of nginx). The server then reads each player's IP from
+  `X-Forwarded-For`. **More than the real number makes the IP spoofable** (the server would
+  believe an address the player wrote into the header); fewer makes players share the proxy's
+  IP. Leave it unset when players connect straight to Node.
 - **`TTT_MAX_ROOMS`**: most rooms at once (default `5000`). Past it, "Create a game" answers
   "the server is full" until old rooms expire. Quick-match pairings still get their room.
 
@@ -76,6 +80,9 @@ everyone out. Check the startup log: it prints `Client IPs: X-Forwarded-For, 1 t
 hop(s)` when it's on.
 
 The limits (per IP unless noted; over a limit the client shows "wait and try again"):
+
+IPv6 addresses are limited per /64 (the block one home or server usually gets), so rotating
+addresses inside it doesn't help.
 
 | What                          | Limit                   |
 | ----------------------------- | ----------------------- |
@@ -87,8 +94,10 @@ The limits (per IP unless noted; over a limit the client shows "wait and try aga
 | Find opponent (`queue:join`)  | 30 a minute             |
 
 Passwords are hashed with scrypt (N = 2^16, r = 8, p = 1: about a quarter of a second and
-64 MiB of memory per login on a modest PC). The cost is stored with each hash, so it can be
-raised later; older hashes are upgraded on the next successful login.
+64 MiB of memory per login on a modest PC). At most two hashes run at once in the whole server
+(the rest wait their turn), and each login attempt counts against the limits before it is
+hashed, so a flood of logins queues instead of piling up memory. The cost is stored with each
+hash, so it can be raised later; older hashes are upgraded on the next successful login.
 
 **Moderating names.** `admin.mjs` in the release folder (or `pnpm admin` in the repository)
 works directly on the database. Run it with the same `TTT_DB_PATH` as the app (or pass
@@ -105,7 +114,8 @@ node admin.mjs unblock <word>         # and: node admin.mjs blocked
 It is safe to run **while the app is running**: the database uses SQLite's WAL mode and both
 sides wait up to 5 seconds for each other's write lock instead of failing. A rename shows the
 next time that player's name is looked up (e.g. when they join a game); a deleted account's
-browsers are logged out. `block` also prints the registered names that already contain the word,
+browsers are logged out, and its rated games are erased: opponents keep their ratings, but their
+game, win and loss counts are recounted without those games. `block` also prints the registered names that already contain the word,
 so you can rename or delete them. Unregistered names live only in the app's memory: `block` keeps
 new ones out, and one already in use disappears when its owner leaves.
 
@@ -175,6 +185,9 @@ the app's user can write to that folder.
 - Logs: the panel usually has a log view; otherwise ask the host where Passenger writes the
   app's output.
 
+**Restart on crash:** Passenger starts the app again on the next request after it exits, so
+there is nothing to set up.
+
 ### 6. Updating later
 
 Run `pnpm release` again, upload the new files over the old ones (the data folder is
@@ -212,6 +225,9 @@ docker logs ttt                        # startup line, errors
 Run only **one** container. The `ttt-data` volume keeps the database when the container is
 replaced. `docker stop` sends SIGTERM, and the server shuts down cleanly.
 
+**Restart on crash:** `--restart unless-stopped` (above) restarts the container after a crash
+and after the VPS reboots.
+
 **Domain + HTTPS:** point an `A` record for your domain at the VPS's IP, install
 [Caddy](https://caddyserver.com/docs/install) and put this in `/etc/caddy/Caddyfile`:
 
@@ -241,6 +257,54 @@ WebSockets through without extra settings.
 **Domain + HTTPS:** under Networking → Custom Domain, add your domain and create the `CNAME`
 record Railway shows at your DNS provider. Railway issues the certificate automatically.
 
+**Restart on crash:** Railway restarts a crashed service automatically (its restart policy,
+"On Failure" by default).
+
+---
+
+## Backups
+
+`backup.mjs` (in `release/`; `pnpm backup` in the repository) makes a consistent copy of the
+database, safe while the server is running, as a dated file such as
+`ttt-2026-12-17T04-00-00Z.sqlite`, and keeps the newest 14. It reads the same `TTT_DB_PATH` as
+the server; `TTT_BACKUP_DIR` (default `~/ttt-backups`) and `TTT_BACKUP_KEEP` (default 14) are
+optional.
+
+**Shared host or VPS without Docker:** add a daily cron job (control panel → Cron Jobs, or
+`crontab -e` over SSH). Use the full path to `node` (`which node` over SSH, or the one the
+Node.js panel shows), and add `TTT_DB_PATH=…` in front if you changed it:
+
+```cron
+0 4 * * * cd ~/tictactime && /path/to/node backup.mjs >> ~/ttt-backups.log 2>&1
+```
+
+**Docker:** the image sets `TTT_BACKUP_DIR=/data/backups`, on the same volume. On the VPS:
+
+```cron
+0 4 * * * docker exec ttt node backup.mjs >> ~/ttt-backups.log 2>&1
+```
+
+Copies on the same disk protect against mistakes and bad updates, not against losing the
+server: now and then download a copy (SFTP, or `docker cp ttt:/data/backups ~/`).
+
+**Railway:** use the volume's backups in the Railway dashboard, or run `node backup.mjs` from
+the service's shell.
+
+**Restore:** stop the server, copy the backup over the database file, delete
+`ttt.sqlite-wal` and `ttt.sqlite-shm` next to it if they exist, start the server.
+
+```bash
+# shared host / VPS (stop the app first)
+cp ~/ttt-backups/ttt-2026-12-17T04-00-00Z.sqlite ~/ttt-data/ttt.sqlite
+rm -f ~/ttt-data/ttt.sqlite-wal ~/ttt-data/ttt.sqlite-shm
+
+# Docker (--user 1000:1000 is the image's `node` user, so the file isn't left owned by root)
+docker stop ttt
+docker run --rm --user 1000:1000 -v ttt-data:/data alpine sh -c \
+  'cp /data/backups/ttt-2026-12-17T04-00-00Z.sqlite /data/ttt.sqlite && rm -f /data/ttt.sqlite-wal /data/ttt.sqlite-shm'
+docker start ttt
+```
+
 ---
 
 ## Let Claude Code do it
@@ -248,3 +312,19 @@ record Railway shows at your DNS provider. Railway issues the certificate automa
 If you give Claude Code SSH access to the server (an SSH key it can use, and the host name),
 it can do these steps for you: upload the release, set up the data folder, restart the app and
 check `/healthz`. Account sign-ups, payments and passwords stay with you.
+
+---
+
+## Launch checklist
+
+- [ ] Shared host: the answers to the four questions (WebSockets, one instance, idle stop, Node
+      ≥ 22.13).
+- [ ] `TRUST_PROXY` set to exactly the number of proxies when the app runs behind one or more
+      (Passenger, Caddy, Railway: `1`). More makes client IPs spoofable.
+- [ ] The database (`TTT_DB_PATH`) is outside the deploy folder.
+- [ ] Daily backups scheduled, and one restore tried.
+- [ ] Contact email filled in on the privacy page: `CONTACT_EMAIL` in
+      `apps/client/src/lib/site.ts`, then `pnpm release` again.
+- [ ] Tested on two devices over a real network (e.g. a phone on mobile data): a game by link,
+      and a rated quick match between two accounts.
+- [ ] `/healthz` watched by an uptime checker (e.g. a free UptimeRobot monitor).

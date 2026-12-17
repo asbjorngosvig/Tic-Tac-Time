@@ -8,7 +8,8 @@
    * or on purpose from the header chip and the Log in buttons. Picking a name is all you need to
    * play; a name with a password asks for it (log in).
    */
-  const open = $derived(player.needsName || player.dialogOpen);
+  // /privacy stays readable before you've picked a name.
+  const open = $derived((player.needsName && router.page !== 'privacy') || player.dialogOpen);
   /** Must pick a name before it can be closed. */
   const required = $derived(!player.session);
 
