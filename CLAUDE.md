@@ -55,6 +55,9 @@ apps/server/src/
                 message; imports quietSqlite first and loads the app dynamically;
                 TTT_LOADTEST=1 → createApp({loadtest}): LOADTEST_RATE_LIMITS + /loadtest-stats,
                 warns at startup and every 10 min
+                TTT_TEST_CLOCK_MS=<ms> (testClock.ts; unset/empty = off, else a positive integer
+                or startup fails) → roomOptions.initialClockMs for every room (increments still
+                apply), for slow AI playtesters on a LOCAL server only; warns like TTT_LOADTEST
   admin.ts      `pnpm admin` / release `node admin.mjs`: list/rename/delete/block/unblock/blocked
                 on the DB (logic in adminCommands.ts, tested); safe while the server runs
   clientIp.ts   parseTrustProxy(TRUST_PROXY) → hop count; clientIp(handshake, hops): socket

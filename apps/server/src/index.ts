@@ -8,6 +8,7 @@ const { createApp } = await import('./app.js');
 const { openSqliteStore } = await import('./store/sqliteStore.js');
 const { parseTrustProxy } = await import('./clientIp.js');
 const { resolveDbPath } = await import('./dbPath.js');
+const { parseTestClockMs } = await import('./testClock.js');
 
 const version = process.env.TTT_VERSION ?? 'dev';
 
@@ -55,8 +56,17 @@ if (!Number.isInteger(maxRooms) || maxRooms < 1) {
 }
 // Load-test mode: never leave this on for real players (see DEPLOY.md, "Load testing").
 const loadtest = process.env.TTT_LOADTEST === '1';
+// Test clock: overrides every room's start clock for slow (AI) playtesters. Never in production.
+const testClockMs = parseTestClockMs(process.env.TTT_TEST_CLOCK_MS);
 const store = openSqliteStore(dbPath);
-const app = createApp({ staticDir, store, trustProxy, maxRooms, loadtest });
+const app = createApp({
+  staticDir,
+  store,
+  trustProxy,
+  maxRooms,
+  loadtest,
+  ...(testClockMs === null ? {} : { roomOptions: { initialClockMs: testClockMs } }),
+});
 let actualPort: number;
 try {
   actualPort = await app.listen(port, host);
@@ -86,6 +96,15 @@ if (loadtest) {
     'before real players use this server. !!!';
   console.warn(warning);
   // Repeat it so a forgotten switch keeps showing up in the logs.
+  setInterval(() => console.warn(`[${new Date().toISOString()}] ${warning}`), 10 * 60_000).unref();
+}
+
+if (testClockMs !== null) {
+  const warning =
+    `!!! TTT_TEST_CLOCK_MS=${testClockMs}: TEST CLOCK. Every game starts with ` +
+    `${testClockMs / 1000} s per player instead of its time control's clock. Unset ` +
+    'TTT_TEST_CLOCK_MS and restart before real players use this server. !!!';
+  console.warn(warning);
   setInterval(() => console.warn(`[${new Date().toISOString()}] ${warning}`), 10 * 60_000).unref();
 }
 
