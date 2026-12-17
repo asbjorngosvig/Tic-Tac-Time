@@ -4,6 +4,8 @@
 
 Real-time, two-player tic-tac-toe with chess clocks and a rolling three-piece limit.
 
+**Play it live: <https://tictactime.dk>**
+
 - Chess clocks; only the player to move is ticking. In the default **Standard** time control
   each player starts with 10 s.
 - After each non-winning move the mover gets an increment based on **their own** move number
@@ -81,7 +83,9 @@ default), `TTT_MAX_ROOMS` (default 5000; `room:create` then answers `SERVER_BUSY
 To deploy, `pnpm release` builds a self-contained `release/` folder (start it with
 `node app.js`; no `node_modules` needed). There's also a `Dockerfile`. **[DEPLOY.md](DEPLOY.md)**
 has step-by-step guides for shared Node hosting (Passenger), a VPS with Docker, and Railway,
-plus backups and a launch checklist.
+plus backups and a launch checklist. The live site runs on a VPS with the kit in
+**[deploy/](deploy/README.md)** (bootstrap script for Ubuntu 24.04 / Debian 13, Docker Compose
+with Caddy for HTTPS and further websites, `deploy/update.sh` for updates, daily backups by cron).
 
 ```bash
 pnpm backup       # dated copy of TTT_DB_PATH in TTT_BACKUP_DIR (default ~/ttt-backups), keeps 14
@@ -135,15 +139,15 @@ the rights to; the chess sites' own sound files are not bundled.
 
 ## Accounts and ratings
 
-- **Pick a name, no sign-up.** On the first visit a small dialog asks for a name (3–16 letters,
+- **Pick a name and play as a guest, no sign-up.** On the first visit a small dialog asks for a name (3–16 letters,
   digits, `_`, `-`; reserved names and a small slur blocklist are refused). That's all you need to
   play. The browser remembers it and sends it with its session token on every connect
   (`session:hello`). It shows in the header (click it to change name or log in) and on the
   clock faces. An unregistered name is only reserved while in use: nobody else can take it while
   any of your tabs is connected, or for 5 minutes after the last one disconnects (so a refresh
   doesn't lose it). No stats are kept for it.
-- **Add a password to keep it.** On `/profile` you can add a password (at least 8 characters) to
-  the name you're using. The name is then yours for good, and rated games, wins, losses and
+- **Create an account to keep it.** On `/profile` you can turn the name you're using into an
+  account by choosing a password (at least 8 characters). The name is then yours for good, and rated games, wins, losses and
   rating are saved. There is no reset: forget the password and the account is lost (the form
   says so). Passwords are hashed with scrypt (N = 2^16, r = 8, p = 1, stored with the hash as
   `scrypt$N$r$p$…` so older hashes still verify and are upgraded on login) and a random
