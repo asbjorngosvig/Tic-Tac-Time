@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { player } from '../lib/account.svelte';
   import { TIME_CONTROLS } from '@ttt/shared';
   import Piece from '../components/Piece.svelte';
   import PixelArrow from '../components/PixelArrow.svelte';
@@ -13,9 +14,18 @@
   let now = $state(Date.now());
 
   $effect(() => {
-    untrack(() => queue.join());
+    let alive = true;
+    // Queueing needs a name: ask first; closing the dialog goes back to the start.
+    untrack(() => {
+      void player.requireName().then((named) => {
+        if (!alive) return;
+        if (named) queue.join();
+        else router.go('/');
+      });
+    });
     const timer = setInterval(() => (now = Date.now()), 250);
     return () => {
+      alive = false;
       clearInterval(timer);
       // Leaving the page any way other than a match (back button, a link) cancels the search.
       queue.leave();
@@ -104,7 +114,7 @@
   </div>
 
   <TimeControlPicker bind:value={queue.timeControl} />
-  <RatedNote timeControl={queue.timeControl} />
+  {#if !queue.error}<RatedNote timeControl={queue.timeControl} />{/if}
 
   <!-- Only the status note is live; the ticking counters would be announced every second. -->
   <div class="status" aria-live="polite">
@@ -123,7 +133,12 @@
   </div>
 
   <div class="actions">
-    {#if queue.error}
+    {#if queue.error && queue.inGameRoom}
+      <a class="btn primary big" href="/game/{queue.inGameRoom}" onclick={router.link}
+        ><PixelArrow /><span>Back to your game</span></a
+      >
+      <button class="btn" onclick={cancel}>Back to start</button>
+    {:else if queue.error}
       <button class="btn primary big" onclick={retry}
         ><PixelArrow /><span>Search again</span></button
       >

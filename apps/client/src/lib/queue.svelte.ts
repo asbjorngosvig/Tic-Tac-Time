@@ -34,6 +34,8 @@ class QueueStore {
   /** Local time the search started, for the elapsed counter. */
   startedAt = $state<number | null>(null);
   error = $state<string | null>(null);
+  /** The live game we're still seated in, after an `IN_GAME` refusal. */
+  inGameRoom = $state<string | null>(null);
   /** Shown on the search screen after a matched opponent failed to turn up. */
   notice = $state<string | null>(null);
   /**
@@ -98,7 +100,8 @@ class QueueStore {
     if (this.searching) return;
     this.searching = true;
     this.waiting = null;
-    this.error = null; // `notice` survives: it explains why we're searching again
+    this.error = null;
+    this.inGameRoom = null; // `notice` survives: it explains why we're searching again
     this.startedAt = Date.now();
     if (socket.connected) void this.send();
   }
@@ -123,6 +126,7 @@ class QueueStore {
     });
     if (!res.ok && this.searching) {
       this.reset();
+      this.inGameRoom = 'roomId' in res ? res.roomId : null;
       this.error =
         res.error === 'IN_GAME'
           ? "You're still seated in a game that's in progress. Finish or resign it first."

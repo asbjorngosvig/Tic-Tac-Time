@@ -1,4 +1,5 @@
 import type { ErrorCode, Mark, Role, Snapshot, TimeControlId } from '@ttt/shared';
+import { player } from './account.svelte';
 import { timeControlPref } from './timeControl.svelte';
 import { getSessionToken } from './session';
 import { socket } from './socket';
@@ -27,10 +28,20 @@ class RoomStore {
   connected = $state(socket.connected);
   /** Bumped on each move so the board can animate the placed / removed pieces. */
   moveKey = $state(0);
+  /** Joined without a name, so as a spectator even if a seat was free. */
+  watchOnly = $state(false);
 
   private roomId: string | null = null;
 
   constructor() {
+    // Picking a name while watching: join again, taking a free seat if there still is one.
+    $effect.root(() => {
+      $effect(() => {
+        if (player.session && this.watchOnly && this.roomId && socket.connected) {
+          void this.sendJoin(this.roomId);
+        }
+      });
+    });
     socket.on('connect', () => {
       this.connected = true;
       void syncClock();
@@ -61,11 +72,27 @@ class RoomStore {
     this.roomId = null;
     this.snapshot = null;
     this.role = null;
+    this.watchOnly = false;
+  }
+
+  /** Watching without a name while a seat is still free: a name would take it. */
+  get seatFree(): boolean {
+    const s = this.snapshot;
+    return this.watchOnly && !!s && (!s.players.X.joined || !s.players.O.joined);
   }
 
   private async sendJoin(roomId: string): Promise<void> {
-    const res = await socket.emitWithAck('room:join', { roomId, token: getSessionToken() });
+    // Without a name you only watch; a free seat is taken once you pick one.
+    await player.whenLoaded();
     if (this.roomId !== roomId) return;
+    const watch = !player.session;
+    const res = await socket.emitWithAck('room:join', {
+      roomId,
+      token: getSessionToken(),
+      ...(watch ? { watch } : {}),
+    });
+    if (this.roomId !== roomId) return;
+    this.watchOnly = watch && res.ok && res.role === 'spectator';
     if (!res.ok) {
       this.error = ERROR_TEXT[res.error] ?? 'Could not join the game.';
       this.errorCode = res.error;
@@ -121,7 +148,7 @@ class RoomStore {
   private flashTimer: ReturnType<typeof setTimeout> | undefined;
   notice = $state<string | null>(null);
 
-  private flash(msg: string): void {
+  flash(msg: string): void {
     this.notice = msg;
     clearTimeout(this.flashTimer);
     this.flashTimer = setTimeout(() => (this.notice = null), 1800);

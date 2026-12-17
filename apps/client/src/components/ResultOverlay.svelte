@@ -19,8 +19,10 @@
     rated: boolean;
     ratingChange: Record<Mark, RatingChangeView> | null;
     opponentConnected: boolean;
+    /** Each side's chosen name (null before they picked one: the mark stands in). */
+    names: Record<Mark, string | null>;
     onRematch: () => void;
-    onHome: () => void;
+    onNewGame: () => void;
   }
 
   let {
@@ -31,20 +33,24 @@
     rated,
     ratingChange,
     opponentConnected,
+    names,
     onRematch,
-    onHome,
+    onNewGame,
   }: Props = $props();
 
   const delta = (c: RatingChangeView): string => formatDelta(c.after - c.before);
 
   const isPlayer = $derived(role === 'p1' || role === 'p2');
   const won = $derived(myMark !== null && result.winner === myMark);
-  const title = $derived(myMark === null ? `${result.winner} wins` : won ? 'You win' : 'You lose');
+  const who = (m: Mark): string => names[m] ?? m;
+  const title = $derived(
+    myMark === null ? `${who(result.winner)} wins` : won ? 'You win' : 'You lose',
+  );
   const detail = $derived.by(() => {
-    const loser = result.winner === 'X' ? 'O' : 'X';
+    const loser = who(result.winner === 'X' ? 'O' : 'X');
     switch (result.reason) {
       case 'line':
-        return `${result.winner} got three in a row.`;
+        return `${who(result.winner)} got three in a row.`;
       case 'timeout':
         return `${loser} ran out of time.`;
       case 'resign':
@@ -96,7 +102,7 @@
           {iAsked ? 'Waiting for opponent…' : theyAsked ? 'Accept rematch' : 'Rematch'}
         </button>
       {/if}
-      <button class="btn" onclick={onHome}>New game</button>
+      <button class="btn" onclick={onNewGame}>New game</button>
     </div>
     <!-- Shown to spectators too on purpose: watching a game is a natural moment to want one. -->
     <a class="find" href="/play" onclick={router.link}
@@ -151,6 +157,7 @@
   h2 {
     margin: 0.8rem 0 0.35rem;
     font-size: clamp(1.5rem, 7vw, 2rem);
+    overflow-wrap: anywhere;
   }
 
   p {
