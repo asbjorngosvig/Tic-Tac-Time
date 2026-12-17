@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import sirv from 'sirv';
 import { Server } from 'socket.io';
 import { createSystemClock, type Clock } from './clock.js';
@@ -8,7 +9,12 @@ import { DEFAULT_ROOM_OPTIONS, type RoomOptions } from './room.js';
 import { Matchmaker } from './matchmaker.js';
 import { PasswordHasher, type ScryptParams } from './password.js';
 import { PlayerService } from './players.js';
-import { DEFAULT_RATE_LIMITS, createRateLimiters, type RateLimitConfig } from './rateLimit.js';
+import {
+  DEFAULT_RATE_LIMITS,
+  LOADTEST_RATE_LIMITS,
+  createRateLimiters,
+  type RateLimitConfig,
+} from './rateLimit.js';
 import { RoomManager } from './roomManager.js';
 import { attachSocketHandlers, type GameServer } from './socket.js';
 import { openSqliteStore } from './store/sqliteStore.js';
@@ -29,6 +35,12 @@ export interface AppOptions {
   maxRooms?: number;
   /** scrypt cost for new password hashes; lowered in tests only. */
   scryptParams?: ScryptParams;
+  /**
+   * Load-test mode (`TTT_LOADTEST=1`, never in normal production): lifts the per-IP limits on
+   * rooms, names, registrations and queue joins (login limits stay) and serves process stats at
+   * `/loadtest-stats` for `scripts/loadtest.mjs`.
+   */
+  loadtest?: boolean;
 }
 
 export const DEFAULT_MAX_ROOMS = 5000;
@@ -49,7 +61,13 @@ export function createApp(opts: AppOptions = {}): App {
   const rooms = new RoomManager(clock, { ...DEFAULT_ROOM_OPTIONS, ...opts.roomOptions });
   const matchmaker = new Matchmaker(rooms, clock);
   const store = opts.store ?? openSqliteStore(':memory:');
-  const limits = createRateLimiters(clock, { ...DEFAULT_RATE_LIMITS, ...opts.rateLimits });
+  const limits = createRateLimiters(clock, {
+    ...DEFAULT_RATE_LIMITS,
+    ...(opts.loadtest ? LOADTEST_RATE_LIMITS : {}),
+    ...opts.rateLimits,
+  });
+  const loopDelay = opts.loadtest ? monitorEventLoopDelay({ resolution: 10 }) : null;
+  loopDelay?.enable();
   const players = new PlayerService(store, clock, {
     limits,
     hasher: new PasswordHasher(opts.scryptParams),
@@ -63,6 +81,26 @@ export function createApp(opts: AppOptions = {}): App {
   const http = createHttpServer((req, res) => {
     if (req.url === '/healthz') {
       res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+      return;
+    }
+    if (loopDelay && req.url === '/loadtest-stats') {
+      // Process numbers only: no names, tokens, IPs or room ids.
+      const mem = process.memoryUsage();
+      const cpu = process.cpuUsage();
+      const body = {
+        timeMs: performance.now(),
+        rss: mem.rss,
+        heapUsed: mem.heapUsed,
+        cpuUserUs: cpu.user,
+        cpuSystemUs: cpu.system,
+        loopDelayP99Ms: loopDelay.percentile(99) / 1e6,
+        loopDelayMaxMs: loopDelay.max / 1e6,
+        rooms: rooms.size,
+        sockets: io.engine.clientsCount,
+      };
+      loopDelay.reset();
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify(body));
       return;
     }
     if (serveStatic) {
@@ -97,6 +135,7 @@ export function createApp(opts: AppOptions = {}): App {
         });
       }),
     close: async () => {
+      loopDelay?.disable();
       matchmaker.close();
       rooms.close();
       await new Promise<void>((resolve) => void io.close(() => resolve()));

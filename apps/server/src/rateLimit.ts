@@ -109,6 +109,17 @@ export const DEFAULT_RATE_LIMITS: RateLimitConfig = {
 
 export const UNLIMITED: Limit = { max: Infinity, windowMs: MINUTE };
 
+/**
+ * Load-test mode (`TTT_LOADTEST=1`): every simulated player shares the load generator's IP, so
+ * the per-IP action limits are lifted. Login limits stay on (the load test never logs in).
+ */
+export const LOADTEST_RATE_LIMITS: Partial<RateLimitConfig> = {
+  roomCreate: UNLIMITED,
+  nameSet: UNLIMITED,
+  register: UNLIMITED,
+  queueJoin: UNLIMITED,
+};
+
 export type RateLimiters = { [K in keyof RateLimitConfig]: RateLimiter };
 
 export function createRateLimiters(clock: Clock, config: RateLimitConfig): RateLimiters {

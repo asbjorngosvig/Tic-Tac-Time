@@ -53,8 +53,10 @@ if (!Number.isInteger(maxRooms) || maxRooms < 1) {
     `TTT_MAX_ROOMS must be a positive whole number, got "${process.env.TTT_MAX_ROOMS}"`,
   );
 }
+// Load-test mode: never leave this on for real players (see DEPLOY.md, "Load testing").
+const loadtest = process.env.TTT_LOADTEST === '1';
 const store = openSqliteStore(dbPath);
-const app = createApp({ staticDir, store, trustProxy, maxRooms });
+const app = createApp({ staticDir, store, trustProxy, maxRooms, loadtest });
 let actualPort: number;
 try {
   actualPort = await app.listen(port, host);
@@ -76,6 +78,16 @@ console.log(`Accounts and ratings: ${dbPath}`);
 console.log(
   `Client IPs: ${trustProxy ? `X-Forwarded-For, ${trustProxy} trusted proxy hop(s)` : 'socket address (TRUST_PROXY off)'}; max rooms ${maxRooms}`,
 );
+
+if (loadtest) {
+  const warning =
+    '!!! TTT_LOADTEST=1: LOAD-TEST MODE. Per-IP limits on rooms, names, registrations and ' +
+    'queue joins are OFF and /loadtest-stats is public. Unset TTT_LOADTEST and restart ' +
+    'before real players use this server. !!!';
+  console.warn(warning);
+  // Repeat it so a forgotten switch keeps showing up in the logs.
+  setInterval(() => console.warn(`[${new Date().toISOString()}] ${warning}`), 10 * 60_000).unref();
+}
 
 let shuttingDown = false;
 const shutdown = (signal: string): void => {

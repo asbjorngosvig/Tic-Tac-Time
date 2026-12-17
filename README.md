@@ -85,6 +85,7 @@ plus backups and a launch checklist.
 
 ```bash
 pnpm backup       # dated copy of TTT_DB_PATH in TTT_BACKUP_DIR (default ~/ttt-backups), keeps 14
+pnpm loadtest --url <url> --games 50   # simulated games; server needs TTT_LOADTEST=1 (DEPLOY.md)
 ```
 
 The privacy page (`/privacy`, linked in the footer) lists what is stored. Before launch, set
