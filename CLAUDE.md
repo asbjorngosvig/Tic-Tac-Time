@@ -52,7 +52,9 @@ packages/shared/src/
 apps/server/src/
   index.ts      entry: reads --port / PORT / HOST / STATIC_DIR / TTT_DB_PATH (dbPath.ts, default
                 ~/ttt-data/ttt.sqlite) / TRUST_PROXY / TTT_MAX_ROOMS, friendly EADDRINUSE
-                message; imports quietSqlite first and loads the app dynamically
+                message; imports quietSqlite first and loads the app dynamically;
+                TTT_LOADTEST=1 → createApp({loadtest}): LOADTEST_RATE_LIMITS + /loadtest-stats,
+                warns at startup and every 10 min
   admin.ts      `pnpm admin` / release `node admin.mjs`: list/rename/delete/block/unblock/blocked
                 on the DB (logic in adminCommands.ts, tested); safe while the server runs
   clientIp.ts   parseTrustProxy(TRUST_PROXY) → hop count; clientIp(handshake, hops): socket
@@ -183,7 +185,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (200 tests)
+pnpm test           # Vitest projects: shared + server (202 tests)
 pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
@@ -194,6 +196,9 @@ pnpm release        # build + assemble release/ (app.js → server.mjs with ALL 
                     # install. scripts/release.mjs; Dockerfile runs it; deploy guide: DEPLOY.md
 pnpm backup         # scripts/backup.mjs (also release/backup.mjs): VACUUM INTO a dated copy of
                     # TTT_DB_PATH in TTT_BACKUP_DIR (~/ttt-backups), keeps TTT_BACKUP_KEEP (14)
+pnpm loadtest --url <url> --games 50   # scripts/loadtest.mjs: simulated games, move latency,
+                    # errors, server RSS/CPU. Needs TTT_LOADTEST=1 on the server (lifts per-IP
+                    # limits, adds /loadtest-stats; test only, never left on). DEPLOY.md "Load testing"
 ```
 
 Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.

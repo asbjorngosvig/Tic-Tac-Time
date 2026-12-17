@@ -73,6 +73,8 @@ Two more optional environment variables, besides the ones in the table above:
   IP. Leave it unset when players connect straight to Node.
 - **`TTT_MAX_ROOMS`**: most rooms at once (default `5000`). Past it, "Create a game" answers
   "the server is full" until old rooms expire. Quick-match pairings still get their room.
+- **`TTT_LOADTEST=1`**: load-test mode, for a load test only and **never left on**: see
+  [Load testing](#load-testing).
 
 Why `TRUST_PROXY` matters: the server limits abuse **per IP address**. Without it, behind a
 proxy every player has the proxy's address and shares one budget, so one busy player could lock
@@ -307,6 +309,72 @@ docker start ttt
 
 ---
 
+## Load testing
+
+`scripts/loadtest.mjs` (`pnpm loadtest`) plays real games against a server: pairs of simulated
+players create a link room, both join, play random legal moves (empty cells only, the 3-piece
+limit applies) after a think time, and rematch until the time is up. It reports how long a
+`game:move` takes to be answered, how long the opponent waits for the new board, errors by code,
+games completed and connected sockets, plus the server's memory, CPU and event-loop delay.
+
+**1. Turn on load-test mode on the server, for the test only.** Every simulated player comes
+from your one IP, so the per-IP limits (10 rooms and 10 names a minute) would stop the test after
+about ten games. `TTT_LOADTEST=1` lifts the per-IP limits on rooms, names, registrations and
+queue joins (login limits stay) and serves process numbers at `/loadtest-stats` (memory, CPU,
+event-loop delay, rooms, sockets; no names, tokens or IPs). The server prints a loud warning at
+startup and every 10 minutes while it is on. With Docker, add `TTT_LOADTEST=1` to the
+container's environment (`-e TTT_LOADTEST=1`, or `environment:` in a compose file) and restart
+it. Do it when nobody is playing: the test shares the CPU with real players.
+
+**2. Run it from your PC** (a checkout with `pnpm install` done), against the public address so
+Caddy and HTTPS are part of the test:
+
+```bash
+pnpm loadtest --url https://play.example.dk --games 50 --ramp 10 --duration 60
+pnpm loadtest --url https://play.example.dk --games 200 --ramp 20 --duration 60
+pnpm loadtest --url https://play.example.dk --games 500 --ramp 30 --duration 60
+pnpm loadtest --help        # --move-delay/--spread (think time), --time-control, --polling, --json
+```
+
+Step up the games until a number in the list below goes bad. `--move-delay 1000` (the default,
+± 600 ms) is a fast player; real games are slower, so the same server carries more real games
+than simulated ones. Leave `--polling` off unless you want to measure the long-polling start
+browsers use before switching to WebSocket. While it runs, `docker stats` on the VPS shows the
+container's CPU and memory too, and `top` shows Caddy's share. Nothing is written to the
+database (the simulated names are never registered), and the rooms disappear a minute after the
+test.
+
+**3. Turn load-test mode off again:** remove `TTT_LOADTEST`, restart the container, and check
+that the startup log no longer shows the `TTT_LOADTEST=1` warning and that
+`https://play.example.dk/loadtest-stats` is a 404 page (the site's "not found" page, not numbers).
+
+**What to look for:**
+
+| Number                        | Fine                      | Trouble                                      |
+| ----------------------------- | ------------------------- | -------------------------------------------- |
+| `game:move` ack p95 / p99     | ping + < 20 ms            | p99 climbing past ~100 ms above your ping    |
+| Move → opponent state p95     | about the same as the ack | growing apart from the ack: broadcasts queue |
+| Errors                        | none                      | `timeout`, `disconnect:*`, `SERVER_BUSY`     |
+| Server CPU (100 % = one core) | < 50 %                    | near 100 %: Node runs on one core            |
+| Event-loop delay p99          | < 50 ms                   | > 100 ms: every player feels it              |
+| Server RSS                    | flat after the ramp       | still growing at the end of a long run       |
+
+The times include your network round trip, so subtract your ping to the VPS. The Node process
+uses one core however many the VPS has; the other one is left for Caddy and the system.
+`RATE_LIMITED` errors mean load-test mode is off; `SERVER_BUSY` means `TTT_MAX_ROOMS` was
+reached.
+
+For reference, on a 6-core desktop PC (Windows, Node 22, the load generator on the same machine,
+`pnpm build && pnpm start`, no proxy), standard time control:
+
+| Games (players) | Think time    | Moves/s | Ack p50 / p95 / p99 | Server CPU (avg) | RSS start → peak |
+| --------------- | ------------- | ------- | ------------------- | ---------------- | ---------------- |
+| 50 (100)        | 1000 ± 600 ms | 31      | 0.7 / 1.7 / 3.5 ms  | ~1 %             | 51 → 62 MB       |
+| 200 (400)       | 1000 ± 600 ms | 126     | 0.5 / 1.5 / 2.9 ms  | ~3 %             | 62 → 90 MB       |
+| 200 (400)       | 150 ± 100 ms  | 334     | 0.7 / 1.7 / 3.8 ms  | ~9 %             | 92 → 96 MB       |
+
+---
+
 ## Let Claude Code do it
 
 If you give Claude Code SSH access to the server (an SSH key it can use, and the host name),
@@ -327,4 +395,6 @@ check `/healthz`. Account sign-ups, payments and passwords stay with you.
       `apps/client/src/lib/site.ts`, then `pnpm release` again.
 - [ ] Tested on two devices over a real network (e.g. a phone on mobile data): a game by link,
       and a rated quick match between two accounts.
+- [ ] `TTT_LOADTEST` is **not** set (no warning in the startup log; `/loadtest-stats` is not
+      found).
 - [ ] `/healthz` watched by an uptime checker (e.g. a free UptimeRobot monitor).
