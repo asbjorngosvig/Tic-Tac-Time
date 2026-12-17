@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { io as ioClient } from 'socket.io-client';
 import { createHarness, type Harness, type TestClient } from './helpers.js';
 
@@ -42,6 +43,25 @@ describe('room setup', () => {
     const playing = await c.waitFor((x) => x.phase === 'playing');
     expect(playing.toMove).toBe('X');
     expect(playing.players.X.seat).toBe('p1');
+  });
+
+  it('lets a watch-only join spectate without taking a free seat', async () => {
+    const roomId = await h.createRoom();
+    const a = await h.connect(roomId);
+    const watcher = await h.rawSocket();
+    const token = randomUUID();
+    const watched = await watcher.emitWithAck('room:join', { roomId, token, watch: true });
+    expect(watched.ok && watched.role).toBe('spectator');
+    expect(h.app.rooms.get(roomId)?.holdsSeat(token)).toBe(false);
+    expect(a.last().phase).toBe('waiting');
+
+    // Joining normally afterwards takes the free seat.
+    const seated = await watcher.emitWithAck('room:join', { roomId, token });
+    expect(seated.ok && seated.role).toBe('p2');
+    // A watch-only join still takes back a seat the token already holds.
+    const again = await watcher.emitWithAck('room:join', { roomId, token, watch: true });
+    expect(again.ok && again.role).toBe('p2');
+    watcher.disconnect();
   });
 
   it('rejects joining an unknown room', async () => {

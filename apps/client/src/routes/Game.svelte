@@ -8,6 +8,7 @@
     other,
     timeControlLabel,
     type Mark,
+    type Snapshot,
   } from '@ttt/shared';
   import Board from '../components/Board.svelte';
   import Clock from '../components/Clock.svelte';
@@ -16,9 +17,11 @@
   import PixelArrow from '../components/PixelArrow.svelte';
   import ResultOverlay from '../components/ResultOverlay.svelte';
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
+  import { player } from '../lib/account.svelte';
   import { queue } from '../lib/queue.svelte';
-  import { room } from '../lib/room.svelte';
+  import { createRoom, room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
+  import { timeControlPref } from '../lib/timeControl.svelte';
 
   let { roomId }: { roomId: string } = $props();
 
@@ -27,7 +30,14 @@
     return () => room.leave();
   });
 
-  const s = $derived(room.snapshot);
+  // The last snapshot of this room. Going straight to another game (New game) clears the store
+  // before this page is torn down; holding on keeps its clocks from reading a missing snapshot.
+  let held: Snapshot | null = null;
+  const s = $derived.by(() => {
+    const next = room.snapshot;
+    if (next?.roomId === roomId) held = next;
+    return next?.roomId === roomId ? next : held;
+  });
   const me = $derived(room.myMark);
   // Your face sits on the left of the clock; spectators see X on the left.
   const left = $derived<Mark>(me ?? 'X');
@@ -46,6 +56,33 @@
     if (name) return name;
     if (me === null) return `Player ${mark}`;
     return mark === me ? 'You' : 'Opponent';
+  }
+
+  // Opening a link to a game with a free seat: ask for a name (once) before taking it. Without
+  // one you just watch.
+  let asked = false;
+  $effect(() => {
+    if (room.seatFree && !asked) {
+      asked = true;
+      void player.requireName();
+    }
+  });
+
+  /** "New game" on the result card: a fresh room with this game's control, straight in. */
+  let creating = false;
+  async function newGame(): Promise<void> {
+    if (creating || !s) return;
+    const timeControl = s.timeControl;
+    if (!(await player.requireName())) return;
+    creating = true;
+    try {
+      timeControlPref.value = timeControl;
+      router.go(`/game/${await createRoom(timeControl)}`);
+    } catch {
+      room.flash("Couldn't create a game. Try again.");
+    } finally {
+      creating = false;
+    }
   }
 
   function runningSince(mark: Mark): number | null {
@@ -126,6 +163,7 @@
             player={s.players[mark]}
             label={labelFor(mark)}
             you={mark === me}
+            showRating={s.matched}
             runningSince={runningSince(mark)}
             forfeitMs={s.forfeitMs}
           />
@@ -135,8 +173,15 @@
       <div class="status" class:mine={myTurn}>
         {#if myTurn}<PixelArrow class="blink" />{/if}
         <span>{statusText}</span>
-        {#if room.role === 'spectator'}<span class="chip tag">Spectating</span>{/if}
+        {#if room.seatFree}
+          <button class="btn primary sit" onclick={() => void player.requireName()}>Play</button>
+        {:else if room.role === 'spectator'}<span class="chip tag">Spectating</span>{/if}
       </div>
+
+      {#if me && s.phase === 'waiting'}
+        <!-- Phones: the invite comes before the (empty) board; the sheet's copy is hidden. -->
+        <div class="invite-top">{@render invite()}</div>
+      {/if}
 
       <div class="board-wrap">
         <Board
@@ -159,8 +204,12 @@
             rated={s.rated}
             ratingChange={s.ratingChange}
             opponentConnected={me ? s.players[other(me)].connected : true}
+            names={{
+              X: s.players.X.profile?.name ?? null,
+              O: s.players.O.profile?.name ?? null,
+            }}
             onRematch={() => void room.rematch()}
-            onHome={() => router.go('/')}
+            onNewGame={() => void newGame()}
           />
         {/if}
         {#if room.notice}
@@ -180,20 +229,8 @@
         {/if}
       </p>
 
-      {#if s.phase === 'waiting'}
-        <section class="invite panel">
-          <h2>Invite</h2>
-          <p>Send this link. The first person to open it plays you.</p>
-          {#if room.canChangeTimeControl}
-            <TimeControlPicker
-              bind:value={() => s.timeControl, (v) => void room.setTimeControl(v)}
-            />
-          {/if}
-          <div class="link">
-            <input readonly value={link} onfocus={(e) => e.currentTarget.select()} />
-            <button class="btn" onclick={copyLink}>{copied ? 'Copied' : 'Copy'}</button>
-          </div>
-        </section>
+      {#if me && s.phase === 'waiting'}
+        <div class="invite-side">{@render invite()}</div>
       {/if}
 
       <table class="score">
@@ -250,6 +287,22 @@
     </aside>
   </div>
 {/if}
+
+{#snippet invite()}
+  {#if s}
+    <section class="invite panel">
+      <h2>Invite</h2>
+      <p>Send this link. The first person to open it plays you.</p>
+      {#if room.canChangeTimeControl}
+        <TimeControlPicker bind:value={() => s.timeControl, (v) => void room.setTimeControl(v)} />
+      {/if}
+      <div class="link">
+        <input readonly value={link} onfocus={(e) => e.currentTarget.select()} />
+        <button class="btn" onclick={copyLink}>{copied ? 'Copied' : 'Copy'}</button>
+      </div>
+    </section>
+  {/if}
+{/snippet}
 
 <style>
   .game {
@@ -366,6 +419,24 @@
 
   .invite {
     padding: 1rem;
+  }
+
+  /* One invite on screen: above the board on phones, in the sheet beside it on wide screens. */
+  .invite-side {
+    display: none;
+  }
+
+  @media (min-width: 820px) {
+    .invite-top {
+      display: none;
+    }
+    .invite-side {
+      display: block;
+    }
+  }
+
+  .sit {
+    margin-left: auto;
   }
 
   .invite h2 {

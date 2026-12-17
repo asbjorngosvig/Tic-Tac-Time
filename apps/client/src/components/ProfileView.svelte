@@ -98,7 +98,7 @@
           <thead>
             <tr>
               <th class="caps" scope="col">Date</th>
-              <th class="caps" scope="col">Control</th>
+              <th class="caps wide" scope="col">Control</th>
               <th class="caps" scope="col">Opponent</th>
               <th class="caps" scope="col">Result</th>
               <th class="caps num" scope="col">Rating</th>
@@ -108,8 +108,12 @@
             {#each profile.recent as g (g.id)}
               {@const delta = g.ratingAfter - g.ratingBefore}
               <tr>
-                <td class="tabular">{formatDate(g.endedAt)}</td>
-                <td>{TIME_CONTROLS[g.timeControl].name}</td>
+                <td class="tabular">
+                  {formatDate(g.endedAt)}
+                  <!-- Phones: the control moves under the date (its column is hidden). -->
+                  <span class="narrow tc">{TIME_CONTROLS[g.timeControl].name}</span>
+                </td>
+                <td class="wide">{TIME_CONTROLS[g.timeControl].name}</td>
                 <td class="opp">
                   <a href="/profile/{g.opponent}" onclick={router.link}>{g.opponent}</a>
                 </td>
@@ -227,7 +231,24 @@
   .games {
     width: 100%;
     border-collapse: collapse;
-    min-width: 32rem;
+  }
+
+  .narrow {
+    display: none;
+  }
+
+  /* Phones: drop the control column and the end reason so Result and Rating always fit. */
+  @media (max-width: 559px) {
+    .games .wide,
+    .reason {
+      display: none;
+    }
+    .narrow {
+      display: block;
+    }
+    .tc {
+      color: var(--muted);
+    }
   }
 
   .games th {

@@ -97,8 +97,15 @@
     transition: opacity 100ms;
   }
 
-  .cell:hover .preview {
+  .cell:hover .preview,
+  .cell:focus-visible .preview {
     opacity: 0.25;
+  }
+
+  /* Keyboard focus: a thick ring inside the square, a colour the grid never uses. */
+  .cell:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 5px var(--focus);
   }
 
   .fresh {

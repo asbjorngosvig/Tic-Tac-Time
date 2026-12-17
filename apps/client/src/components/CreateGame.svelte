@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { ErrorCode } from '@ttt/shared';
+  import { player } from '../lib/account.svelte';
   import { CREATE_ERROR_TEXT, createRoom } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
   import { timeControlPref } from '../lib/timeControl.svelte';
@@ -14,6 +15,9 @@
   let error = $state<string | null>(null);
 
   async function create(): Promise<void> {
+    if (busy) return;
+    // Playing needs a name: ask for one first (closing the dialog cancels).
+    if (!(await player.requireName())) return;
     busy = true;
     error = null;
     try {

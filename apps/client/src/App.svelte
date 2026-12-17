@@ -65,6 +65,10 @@
         <span class="me-name">{player.session.name}</span>
         {#if player.session.registered}<span class="sr-only">(logged in)</span>{/if}
       </button>
+    {:else if player.loaded}
+      <button class="chip me" onclick={() => player.openDialog('login')} aria-haspopup="dialog"
+        >Log in</button
+      >
     {/if}
     <button class="chip sound" onclick={toggleMute} aria-pressed={!muted}>
       Sound <span class="state">{muted ? 'off' : 'on'}</span>

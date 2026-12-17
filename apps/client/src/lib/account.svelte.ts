@@ -71,14 +71,37 @@ class PlayerStore {
   /** Name the dialog should start with. */
   wanted = $state(storedName() ?? '');
 
-  /** First visit, or the remembered name is gone: the dialog must be shown. */
-  get needsName(): boolean {
-    return this.loaded && !this.session;
-  }
+  /** Waiters from `requireName`, answered when the dialog closes. */
+  private waiting: ((named: boolean) => void)[] = [];
+  private loadedWaiters: (() => void)[] = [];
 
   openDialog(mode: 'pick' | 'login' = 'pick'): void {
     this.dialogMode = mode;
     this.dialogOpen = true;
+  }
+
+  closeDialog(): void {
+    this.dialogOpen = false;
+    const named = this.session !== null;
+    for (const done of this.waiting.splice(0)) done(named);
+  }
+
+  /** Resolves once the first `session:hello` has been answered. */
+  whenLoaded(): Promise<void> {
+    if (this.loaded) return Promise.resolve();
+    return new Promise((resolve) => this.loadedWaiters.push(resolve));
+  }
+
+  /**
+   * A name is needed only to act (create a game, take a seat, queue); reading and watching work
+   * without one. Asks for a name if there is none: true once there is one, false if the dialog
+   * was closed without picking one.
+   */
+  async requireName(): Promise<boolean> {
+    await this.whenLoaded();
+    if (this.session) return true;
+    if (!this.dialogOpen) this.openDialog(this.helloError === 'NAME_REGISTERED' ? 'login' : 'pick');
+    return new Promise((resolve) => this.waiting.push(resolve));
   }
 
   constructor() {
@@ -97,6 +120,7 @@ class PlayerStore {
       this.helloError = res.nameError;
       if (!res.session && name) this.wanted = name;
       this.loaded = true;
+      for (const done of this.loadedWaiters.splice(0)) done();
     } catch {
       /* offline: retried on the next connect */
     }
@@ -172,13 +196,18 @@ class PlayerStore {
   }
 
   async changePassword(oldPassword: string, newPassword: string): Promise<Outcome> {
-    return this.call(() =>
+    const res = await this.call(() =>
       socket.timeout(TIMEOUT_MS).emitWithAck('account:changePassword', {
         token: getSessionToken(),
         oldPassword,
         newPassword,
       }),
     );
+    // No name on this form: BAD_LOGIN can only mean the current password.
+    if (!res.ok && res.error === 'BAD_LOGIN') {
+      return { ...res, message: 'Your current password is wrong.' };
+    }
+    return res;
   }
 }
 

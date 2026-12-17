@@ -4,14 +4,12 @@
   import { router } from '../lib/router.svelte';
 
   /**
-   * "Choose a name" dialog. Shown on the first visit (and whenever this browser has no name),
-   * or on purpose from the header chip and the Log in buttons. Picking a name is all you need to
-   * play; a name with a password asks for it (log in).
+   * "Choose a name" dialog. Opened when a name is needed to act (create a game, take a seat,
+   * queue: `player.requireName`), or on purpose from the header chip and the Log in buttons.
+   * Picking a name is all you need to play; an account's name asks for its password (log in).
+   * It can always be closed: reading and watching work without a name.
    */
-  // /privacy stays readable before you've picked a name.
-  const open = $derived((player.needsName && router.page !== 'privacy') || player.dialogOpen);
-  /** Must pick a name before it can be closed. */
-  const required = $derived(!player.session);
+  const open = $derived(player.dialogOpen);
 
   let el = $state<HTMLDialogElement>();
   let mode = $state<'pick' | 'login'>('pick');
@@ -34,8 +32,7 @@
   });
 
   function close(): void {
-    if (required) return;
-    player.dialogOpen = false;
+    player.closeDialog();
   }
 
   function switchMode(next: 'pick' | 'login'): void {
@@ -64,7 +61,7 @@
     if (res.ok) {
       error = null;
       password = '';
-      player.dialogOpen = false;
+      player.closeDialog();
       return;
     }
     if (res.error === 'NAME_REGISTERED') {
@@ -85,6 +82,7 @@
     close();
   }}
 >
+  <button class="close" type="button" onclick={close} aria-label="Close">✕</button>
   <form onsubmit={submit} novalidate>
     <p class="kicker">
       {mode === 'login' ? 'Welcome back' : player.session ? 'Your name' : 'Welcome'}
@@ -156,9 +154,6 @@
           Pick a different name
         </button>
       {/if}
-      {#if !required}
-        <button class="btn link" type="button" onclick={close}>Cancel</button>
-      {/if}
     </div>
 
     {#if player.session && player.dialogOpen}
@@ -166,7 +161,7 @@
         <a
           href="/profile"
           onclick={(e) => {
-            player.dialogOpen = false;
+            player.closeDialog();
             router.link(e);
           }}>{player.session.registered ? 'Your profile' : 'Add a password to save your stats'}</a
         >
@@ -177,7 +172,7 @@
             type="button"
             onclick={async () => {
               await player.logout();
-              player.dialogOpen = false;
+              player.closeDialog();
             }}>Log out</button
           >
         {/if}
@@ -193,6 +188,24 @@
     color: var(--text);
     border: 3px solid var(--text);
     box-shadow: var(--shadow);
+  }
+
+  .close {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 44px;
+    height: 44px;
+    font-family: var(--font-pixel);
+    font-size: 1rem;
+    line-height: 1;
+    color: var(--text);
+    background: none;
+    border: 2px solid transparent;
+  }
+
+  .close:hover {
+    border-color: var(--text);
   }
 
   .name-dialog::backdrop {

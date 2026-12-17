@@ -13,12 +13,22 @@
     label: string;
     /** This face is the viewer's own. */
     you?: boolean;
+    /** Show the rating: only in quick-match rooms, the only games that can be rated. */
+    showRating?: boolean;
     /** Server timestamp the clock started running, or null when stopped. */
     runningSince: number | null;
     forfeitMs: number;
   }
 
-  let { mark, player, label, you = false, runningSince, forfeitMs }: Props = $props();
+  let {
+    mark,
+    player,
+    label,
+    you = false,
+    showRating = false,
+    runningSince,
+    forfeitMs,
+  }: Props = $props();
 
   let now = $state(serverNow());
 
@@ -76,7 +86,7 @@
       {/each}
     </span>
   </div>
-  {#if player.profile?.registered && player.profile.rating !== null}
+  {#if showRating && player.profile?.registered && player.profile.rating !== null}
     <div class="ident">
       <span class="rating tabular">Rating {player.profile.rating}</span>
     </div>

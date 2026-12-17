@@ -82,7 +82,10 @@
     <p class="kicker">Profile</p>
     <h1 class="page-title">No name yet</h1>
     <p class="lede">Pick a name to play. You can make it an account later.</p>
-    <button class="btn primary" onclick={() => player.openDialog()}>Choose a name</button>
+    <div class="actions">
+      <button class="btn primary" onclick={() => player.openDialog()}>Choose a name</button>
+      <button class="btn" onclick={() => player.openDialog('login')}>Log in</button>
+    </div>
   {:else if !player.session.registered}
     <p class="kicker">Playing as</p>
     <h1 class="page-title name">{player.session.name}</h1>
@@ -231,6 +234,12 @@
 
   .profile .page-title {
     margin: 0.5rem 0 1.25rem;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
   }
 
   .name {

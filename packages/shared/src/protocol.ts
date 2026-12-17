@@ -16,7 +16,14 @@ export const tokenSchema = z.string().min(16).max(128);
 export const timeControlIdSchema = z.enum(TIME_CONTROL_IDS);
 
 export const createRoomSchema = z.object({ timeControl: timeControlIdSchema.optional() }).strict();
-export const joinRoomSchema = z.object({ roomId: roomIdSchema, token: tokenSchema }).strict();
+export const joinRoomSchema = z
+  .object({
+    roomId: roomIdSchema,
+    token: tokenSchema,
+    /** Watch only: don't claim a free seat (a seat the token already holds is still taken back). */
+    watch: z.boolean().optional(),
+  })
+  .strict();
 export const moveSchema = z.object({ cell: z.number().int().min(0).max(8) }).strict();
 export const emptySchema = z.object({}).strict();
 export const setTimeControlSchema = z.object({ timeControl: timeControlIdSchema }).strict();
@@ -247,6 +254,8 @@ export interface QueueStatus {
   waiting: number;
 }
 
+/** `queue:join`: an `IN_GAME` refusal names the live game the token is seated in. */
+export type QueueJoinAck = Ack | { ok: false; error: 'IN_GAME'; roomId: string };
 export type PingAck = Ack<{ t0: number; serverNow: number }>;
 export type SessionAck = Ack<{ session: SessionView | null }>;
 /** `session:hello`: `nameError` says why the remembered name couldn't be taken back. */
@@ -263,7 +272,7 @@ export interface ClientToServerEvents {
   'game:resign': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
   'rematch:request': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
   'time:ping': (payload: PingPayload, ack: (res: PingAck) => void) => void;
-  'queue:join': (payload: QueueJoinPayload, ack: (res: Ack) => void) => void;
+  'queue:join': (payload: QueueJoinPayload, ack: (res: QueueJoinAck) => void) => void;
   'queue:leave': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
   /** On every connect: who this token is, re-taking the remembered name if free. */
   'session:hello': (payload: SessionHelloPayload, ack: (res: HelloAck) => void) => void;

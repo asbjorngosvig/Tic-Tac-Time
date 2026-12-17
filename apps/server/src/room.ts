@@ -146,9 +146,13 @@ export class Room {
   // Membership
   // -------------------------------------------------------------------------
 
-  /** Resolves a token to a role, claiming a free seat if the token is new. */
-  claim(token: string): Role {
+  /**
+   * Resolves a token to a role, claiming a free seat if the token is new (unless `watch`: then a
+   * new token is a spectator).
+   */
+  claim(token: string, watch = false): Role {
     for (const seat of SEATS) if (this.seats[seat]?.token === token) return seat;
+    if (watch) return 'spectator';
     for (const seat of SEATS) {
       if (!this.seats[seat]) {
         this.seats[seat] = { token, connections: 0, forfeitTimer: null, disconnectedAt: null };
