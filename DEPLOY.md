@@ -16,6 +16,7 @@ pnpm release      # builds the client and server, then fills release/
 | `app.js`       | the startup file (Passenger's default name); it loads `server.mjs` |
 | `server.mjs`   | the server, with all of its npm dependencies bundled in (~1.4 MB)  |
 | `public/`      | the game's web page (HTML, JS, CSS, fonts, sounds)                 |
+| `backup.mjs`   | backs up the database (see "Backups")                              |
 | `package.json` | name, required Node version (≥ 22.13), `npm start` = `node app.js` |
 | `README.txt`   | a short version of this page                                       |
 
@@ -45,8 +46,8 @@ Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** whe
   the app), which is outside the folder you upload releases into, so uploading a new version
   can never overwrite or delete it. The folder and file are created on first start, and the
   startup log prints the path (`Accounts and ratings: …`). Set `TTT_DB_PATH` to put it
-  elsewhere (Docker uses `/data/ttt.sqlite` on a volume). Back it up by copying the file
-  (together with any `ttt.sqlite-wal` next to it, or while the app is stopped).
+  elsewhere (Docker uses `/data/ttt.sqlite` on a volume). Back it up with `backup.mjs`; see
+  "Backups" below.
 - **Health check:** `GET /healthz` answers `ok`. Use it to check that the app is up.
 - **Logs:** on start the server prints one line with its version, port and web-page folder,
   for example `Tic Tac Time 0.1.0 listening on http://0.0.0.0:3000 (node v22.13.1, static …)`.
@@ -125,6 +126,9 @@ the app's user can write to that folder.
 - Logs: the panel usually has a log view; otherwise ask the host where Passenger writes the
   app's output.
 
+**Restart on crash:** Passenger starts the app again on the next request after it exits, so
+there is nothing to set up.
+
 ### 6. Updating later
 
 Run `pnpm release` again, upload the new files over the old ones (the data folder is
@@ -162,6 +166,9 @@ docker logs ttt                        # startup line, errors
 Run only **one** container. The `ttt-data` volume keeps the database when the container is
 replaced. `docker stop` sends SIGTERM, and the server shuts down cleanly.
 
+**Restart on crash:** `--restart unless-stopped` (above) restarts the container after a crash
+and after the VPS reboots.
+
 **Domain + HTTPS:** point an `A` record for your domain at the VPS's IP, install
 [Caddy](https://caddyserver.com/docs/install) and put this in `/etc/caddy/Caddyfile`:
 
@@ -191,6 +198,54 @@ WebSockets through without extra settings.
 **Domain + HTTPS:** under Networking → Custom Domain, add your domain and create the `CNAME`
 record Railway shows at your DNS provider. Railway issues the certificate automatically.
 
+**Restart on crash:** Railway restarts a crashed service automatically (its restart policy,
+"On Failure" by default).
+
+---
+
+## Backups
+
+`backup.mjs` (in `release/`; `pnpm backup` in the repository) makes a consistent copy of the
+database, safe while the server is running, as a dated file such as
+`ttt-2026-12-17T04-00-00Z.sqlite`, and keeps the newest 14. It reads the same `TTT_DB_PATH` as
+the server; `TTT_BACKUP_DIR` (default `~/ttt-backups`) and `TTT_BACKUP_KEEP` (default 14) are
+optional.
+
+**Shared host or VPS without Docker:** add a daily cron job (control panel → Cron Jobs, or
+`crontab -e` over SSH). Use the full path to `node` (`which node` over SSH, or the one the
+Node.js panel shows), and add `TTT_DB_PATH=…` in front if you changed it:
+
+```cron
+0 4 * * * cd ~/tictactime && /path/to/node backup.mjs >> ~/ttt-backups.log 2>&1
+```
+
+**Docker:** the image sets `TTT_BACKUP_DIR=/data/backups`, on the same volume. On the VPS:
+
+```cron
+0 4 * * * docker exec ttt node backup.mjs >> ~/ttt-backups.log 2>&1
+```
+
+Copies on the same disk protect against mistakes and bad updates, not against losing the
+server: now and then download a copy (SFTP, or `docker cp ttt:/data/backups ~/`).
+
+**Railway:** use the volume's backups in the Railway dashboard, or run `node backup.mjs` from
+the service's shell.
+
+**Restore:** stop the server, copy the backup over the database file, delete
+`ttt.sqlite-wal` and `ttt.sqlite-shm` next to it if they exist, start the server.
+
+```bash
+# shared host / VPS (stop the app first)
+cp ~/ttt-backups/ttt-2026-12-17T04-00-00Z.sqlite ~/ttt-data/ttt.sqlite
+rm -f ~/ttt-data/ttt.sqlite-wal ~/ttt-data/ttt.sqlite-shm
+
+# Docker
+docker stop ttt
+docker run --rm -v ttt-data:/data alpine sh -c \
+  'cp /data/backups/ttt-2026-12-17T04-00-00Z.sqlite /data/ttt.sqlite && rm -f /data/ttt.sqlite-wal /data/ttt.sqlite-shm'
+docker start ttt
+```
+
 ---
 
 ## Let Claude Code do it
@@ -198,3 +253,18 @@ record Railway shows at your DNS provider. Railway issues the certificate automa
 If you give Claude Code SSH access to the server (an SSH key it can use, and the host name),
 it can do these steps for you: upload the release, set up the data folder, restart the app and
 check `/healthz`. Account sign-ups, payments and passwords stay with you.
+
+---
+
+## Launch checklist
+
+- [ ] Shared host: the answers to the four questions (WebSockets, one instance, idle stop, Node
+      ≥ 22.13).
+- [ ] `TRUST_PROXY` set when the app runs behind a proxy (Passenger, Caddy, Railway).
+- [ ] The database (`TTT_DB_PATH`) is outside the deploy folder.
+- [ ] Daily backups scheduled, and one restore tried.
+- [ ] Contact email filled in on the privacy page: `CONTACT_EMAIL` in
+      `apps/client/src/lib/site.ts`, then `pnpm release` again.
+- [ ] Tested on two devices over a real network (e.g. a phone on mobile data): a game by link,
+      and a rated quick match between two accounts.
+- [ ] `/healthz` watched by an uptime checker (e.g. a free UptimeRobot monitor).

@@ -12,6 +12,7 @@
     "build": "pnpm --filter @ttt/client build && pnpm --filter @ttt/server build",
     "start": "node apps/server/dist/index.js",
     "release": "pnpm build && node scripts/release.mjs",
+    "backup": "node scripts/backup.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "pnpm -r typecheck",
