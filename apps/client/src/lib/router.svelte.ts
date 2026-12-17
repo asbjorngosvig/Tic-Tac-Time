@@ -1,15 +1,17 @@
-export type Page = 'landing' | 'rules' | 'profile' | 'leaderboards' | 'game' | 'queue' | 'missing';
+export type Page =
+  'landing' | 'rules' | 'privacy' | 'profile' | 'leaderboards' | 'game' | 'queue' | 'missing';
 
 const STATIC_PAGES: Record<string, Page> = {
   '/': 'landing',
   '/rules': 'rules',
+  '/privacy': 'privacy',
   '/play': 'queue',
   '/profile': 'profile',
   '/leaderboards': 'leaderboards',
 };
 
 /**
- * Minimal history router: `/`, `/rules`, `/play`, `/profile`, `/profile/:nickname`,
+ * Minimal history router: `/`, `/rules`, `/privacy`, `/play`, `/profile`, `/profile/:nickname`,
  * `/leaderboards` and `/game/:roomId`.
  */
 class Router {

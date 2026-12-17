@@ -22,7 +22,8 @@ FROM node:22-alpine
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
-    TTT_DB_PATH=/data/ttt.sqlite
+    TTT_DB_PATH=/data/ttt.sqlite \
+    TTT_BACKUP_DIR=/data/backups
 WORKDIR /app
 # The release bundles every dependency: no install step, no node_modules.
 COPY --from=build --chown=node:node /src/release/ ./

@@ -83,7 +83,9 @@ apps/server/src/
                 h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings
                 .int.test.ts
 apps/client/src/
-  main.ts, App.svelte (header chips, mute toggle, page switch), app.css (pixel-arcade design
+  main.ts (imports the self-hosted @fontsource fonts; no Google Fonts, licences in
+                public/fonts/), App.svelte (header chips, mute toggle, page switch, quiet
+                Privacy footer link), app.css (pixel-arcade design
                 system: colour tokens incl. `--a-*`, `--font-pixel` Silkscreen + `--font-term`
                 VT323 (<link>ed in index.html), shared classes `.page .page-title .kicker .lede
                 .panel .btn .btn.primary(.big) .btn.danger .chip .chip.locked .dither-top .blink
@@ -94,7 +96,8 @@ apps/client/src/
                 registered → own profile + change password + log out; /profile/:name: anyone
                 registered),
                 Leaderboards (tabs per control, one ranked table, own row
-                highlighted), Reserved (404 only),
+                highlighted), Privacy (/privacy: what's stored, storage keys, deletion
+                contact from lib/site.ts CONTACT_EMAIL, TODO for the owner), Reserved (404 only),
                 Game (clock case, board, scoresheet, resign, invite), Queue (/play: searching
                 screen, elapsed time, players searching, Cancel)
   components/   TimeControlPicker (radio group, bind:value; in CreateGame and Queue), Board,
@@ -173,6 +176,8 @@ pnpm build && pnpm start   # production: one Node process serving client + Socke
 pnpm release        # build + assemble release/ (app.js → server.mjs with ALL npm deps bundled,
                     # public/, package.json, README.txt): copy it anywhere, `node app.js`, no
                     # install. scripts/release.mjs; Dockerfile runs it; deploy guide: DEPLOY.md
+pnpm backup         # scripts/backup.mjs (also release/backup.mjs): VACUUM INTO a dated copy of
+                    # TTT_DB_PATH in TTT_BACKUP_DIR (~/ttt-backups), keeps TTT_BACKUP_KEEP (14)
 ```
 
 Run a single test file: `pnpm vitest run apps/server/src/test/game.int.test.ts`.
@@ -242,6 +247,8 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
   replace it.
 - Line endings: `.gitattributes` forces LF (the machine has `core.autocrlf=true`); Prettier
   fails on CRLF files, so run `pnpm format` if a merge leaves CRLF behind.
+- If you add a localStorage/sessionStorage key or store a new kind of data, update
+  `routes/Privacy.svelte`.
 - Small text must stay readable: pixel-font text ≥ 0.75rem and ≥ 4.5:1 contrast (QA checks it).
 - `node:sqlite` needs Node ≥ 22.13 (no flag) and prints an ExperimentalWarning; `quietSqlite.ts`
   filters it. Keep `sqliteStore.ts` loading it through `createRequire`, not a static import: the

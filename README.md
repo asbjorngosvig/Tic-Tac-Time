@@ -37,7 +37,9 @@ this for every preset. The client remembers the last choice in `localStorage`
 | `apps/server`     | Node + Socket.IO, server-authoritative rooms and clocks; serves the built client |
 | `apps/client`     | Svelte 5 + Vite, plain DOM/CSS board                                             |
 
-TypeScript strict end to end, pnpm workspaces, Vitest, ESLint + Prettier.
+TypeScript strict end to end, pnpm workspaces, Vitest, ESLint + Prettier. The fonts (Silkscreen,
+VT323; SIL OFL, licences in `apps/client/public/fonts/`) are bundled from `@fontsource`, so the
+page loads nothing from third parties.
 
 ## Setup
 
@@ -76,7 +78,15 @@ Environment: `PORT` (default 3000), `HOST` (default `0.0.0.0`), `STATIC_DIR` (de
 
 To deploy, `pnpm release` builds a self-contained `release/` folder (start it with
 `node app.js`; no `node_modules` needed). There's also a `Dockerfile`. **[DEPLOY.md](DEPLOY.md)**
-has step-by-step guides for shared Node hosting (Passenger), a VPS with Docker, and Railway.
+has step-by-step guides for shared Node hosting (Passenger), a VPS with Docker, and Railway,
+plus backups and a launch checklist.
+
+```bash
+pnpm backup       # dated copy of TTT_DB_PATH in TTT_BACKUP_DIR (default ~/ttt-backups), keeps 14
+```
+
+The privacy page (`/privacy`, linked in the footer) lists what is stored. Before launch, set
+`CONTACT_EMAIL` in `apps/client/src/lib/site.ts` so it shows where to ask for account deletion.
 
 ## Quality
 
@@ -154,7 +164,8 @@ the rights to; the chess sites' own sound files are not bundled.
   (`apps/server/src/store/`), with tables for accounts (name, password hash and salt), linked tokens, ratings and rated
   games. Names in use without a password live only in memory.
   `TTT_DB_PATH` sets the file (default `~/ttt-data/ttt.sqlite`, outside the app and release
-  folders). Tables are created and migrated on start. Back it up by copying the file.
+  folders). Tables are created and migrated on start. Back it up with `pnpm backup` /
+  `node backup.mjs` (see DEPLOY.md).
 
 ## Protocol
 

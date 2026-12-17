@@ -12,6 +12,7 @@
   import Profile from './routes/Profile.svelte';
   import Leaderboards from './routes/Leaderboards.svelte';
   import Reserved from './routes/Reserved.svelte';
+  import Privacy from './routes/Privacy.svelte';
 
   let muted = $state(isMuted());
 
@@ -23,6 +24,7 @@
   const TITLES = {
     landing: 'Tic Tac Time',
     rules: 'Rules · Tic Tac Time',
+    privacy: 'Privacy · Tic Tac Time',
     profile: 'Profile · Tic Tac Time',
     leaderboards: 'Leaderboards · Tic Tac Time',
     game: 'Game · Tic Tac Time',
@@ -81,6 +83,8 @@
     <Queue />
   {:else if router.page === 'rules'}
     <Rules />
+  {:else if router.page === 'privacy'}
+    <Privacy />
   {:else if router.page === 'profile'}
     <Profile />
   {:else if router.page === 'leaderboards'}
@@ -91,6 +95,12 @@
     <Landing />
   {/if}
 </main>
+
+{#if router.page !== 'game' && router.page !== 'privacy'}
+  <footer>
+    <a href="/privacy" onclick={router.link}>Privacy</a>
+  </footer>
+{/if}
 
 <style>
   header {
@@ -177,6 +187,20 @@
     max-width: var(--page);
     margin: 0 auto;
     padding: 0 var(--gutter) 4rem;
+  }
+
+  footer {
+    max-width: var(--page);
+    margin: 0 auto;
+    padding: 0 var(--gutter) 1.5rem;
+  }
+
+  footer a {
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
 
   @media (max-width: 479px) {

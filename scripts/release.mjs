@@ -32,6 +32,9 @@ cpSync(serverBundle, `${out}/server.mjs`);
 // The built client; server.mjs serves `public/` next to itself (STATIC_DIR overrides it).
 cpSync(clientDist, `${out}/public`, { recursive: true });
 
+// The database backup script (plain Node, no dependencies): `node backup.mjs`.
+cpSync(at('scripts/backup.mjs'), `${out}/backup.mjs`);
+
 // `app.js` is Passenger's default startup file. It's CommonJS on purpose: Passenger loads the
 // startup file with `require()`, which works on every Passenger version, and the dynamic import
 // then loads the ES-module server.
@@ -69,11 +72,13 @@ writeFileSync(
 
 Start:     node app.js         (needs Node.js 22.13 or newer; nothing to install)
 Health:    GET /healthz  ->  "ok"
+Backup:    node backup.mjs     (run it daily, e.g. from cron; see below)
 
 Files
   app.js        startup file (Passenger's default name); it loads server.mjs
   server.mjs    the server, with all its dependencies bundled in
-  public/       the game's web page (HTML, JS, CSS, fonts, sounds)
+  backup.mjs    copies the database safely (even while the server runs)
+  public/       the game's web page (HTML, JS, CSS, fonts, sounds; font licences in fonts/)
   package.json  name, Node version, "npm start"
 
 Environment variables (all optional)
@@ -82,7 +87,12 @@ Environment variables (all optional)
   STATIC_DIR    serve the web page from another folder (default: public/ next to server.mjs)
   TTT_DB_PATH   SQLite file for accounts and ratings (default: ttt-data/ttt.sqlite in the
                 home directory). Keep it OUTSIDE this folder, so uploading a new release
-                never overwrites it. Back it up by copying the file.
+                never overwrites it.
+  TTT_BACKUP_DIR   where backup.mjs puts copies (default: ttt-backups in the home directory)
+  TTT_BACKUP_KEEP  how many copies backup.mjs keeps (default 14)
+
+Restore a backup: stop the server, copy the backup over TTT_DB_PATH (delete the -wal and -shm
+files next to it), start the server again.
 
 Rules for hosting
   * Run exactly ONE instance. Games live in the server's memory.
