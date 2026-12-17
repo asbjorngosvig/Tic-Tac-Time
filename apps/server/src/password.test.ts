@@ -102,6 +102,8 @@ describe('Semaphore', () => {
         return i;
       }),
     );
+    // Attach handlers now: task 1 rejects before we'd await it, which Node reports as unhandled.
+    const settled = Promise.allSettled(tasks);
     const tick = () => new Promise((r) => setTimeout(r, 0));
     await tick();
     expect(order).toEqual([0, 1]);
@@ -109,7 +111,7 @@ describe('Semaphore', () => {
       releases.shift()!();
       await tick();
     }
-    const results = await Promise.allSettled(tasks);
+    const results = await settled;
     expect(results.map((r) => r.status)).toEqual([
       'fulfilled',
       'rejected',
