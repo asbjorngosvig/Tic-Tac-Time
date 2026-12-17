@@ -69,7 +69,7 @@
     }
     if (res.error === 'NAME_REGISTERED') {
       mode = 'login';
-      error = `${name.trim()} is an account. Enter its password to log in, or pick another name.`;
+      error = `${name.trim()} is a registered account. Enter its password to log in, or pick another name.`;
       return;
     }
     error = res.message;
