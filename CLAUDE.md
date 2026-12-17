@@ -125,7 +125,8 @@ apps/client/src/
                 Piece (pixel X/O sprite used everywhere), PixelArrow, CreateGame, Countdown,
                 ResultOverlay (docks below the board under 560px; rating change after rated
                 games), ProfileView (ratings + recent rated games), NameDialog (choose a
-                name on first visit / log in / change name; opened from the header chip),
+                name / log in / change name; opened by player.requireName() when acting:
+                create, take a seat, queue; or from the header chip; always closable),
                 RatedNote (on /play: rated or casual)
   lib/          account.svelte.ts (`player`: this browser's name/session, remembered in
                 localStorage 'ttt.name' and re-sent via session:hello on every connect;
@@ -153,6 +154,8 @@ apps/client/src/
 - **The client clock is cosmetic:** displayed time = `remainingMs − (serverNow() −
 turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
 - **Seats:** the first two distinct session tokens get p1/p2; everyone after that is a spectator.
+  A client without a name joins with `watch: true` (never takes a free seat) and is asked for a
+  name; reading pages and watching need none.
   Joining again with the same token reclaims the seat. A disconnected player's clock keeps
   running, and they forfeit after 30 s (`abandon`).
 - **Colours:** X is random in game 1 (`pickFirstX` room option) and swaps on every rematch. Both
@@ -188,7 +191,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (202 tests)
+pnpm test           # Vitest projects: shared + server (206 tests)
 pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)

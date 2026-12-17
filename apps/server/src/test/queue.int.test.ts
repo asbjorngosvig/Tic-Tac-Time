@@ -209,6 +209,7 @@ describe('quick match', () => {
     expect(await tab1.socket.emitWithAck('queue:join', { token: tab1.token })).toEqual({
       ok: false,
       error: 'IN_GAME',
+      roomId,
     });
 
     // The next free player still gets C.
@@ -217,12 +218,18 @@ describe('quick match', () => {
   });
 
   it('refuses to queue a player seated in a live game (any socket with that token)', async () => {
-    const { x } = await h.startGame();
-    expect(await x.emit('queue:join', { token: x.token })).toEqual({ ok: false, error: 'IN_GAME' });
+    const { roomId, x } = await h.startGame();
+    // The refusal names the game, so the client can offer a way back to it.
+    expect(await x.emit('queue:join', { token: x.token })).toEqual({
+      ok: false,
+      error: 'IN_GAME',
+      roomId,
+    });
     const otherTab = await h.rawSocket();
     expect(await otherTab.emitWithAck('queue:join', { token: x.token })).toEqual({
       ok: false,
       error: 'IN_GAME',
+      roomId,
     });
     expect(h.app.matchmaker.waiting).toBe(0);
 

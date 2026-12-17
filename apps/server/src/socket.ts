@@ -139,12 +139,12 @@ export function attachSocketHandlers(
 
     socket.on(
       'room:join',
-      handler(joinRoomSchema, ({ roomId, token }) => {
+      handler(joinRoomSchema, ({ roomId, token, watch }) => {
         const room = rooms.get(roomId);
         if (!room) return { ok: false as const, error: 'ROOM_NOT_FOUND' as const };
         leaveQueue();
         leaveCurrent();
-        const role = room.claim(token);
+        const role = room.claim(token, watch === true);
         socket.data.roomId = room.id;
         socket.data.role = role;
         void socket.join(room.id);
@@ -193,7 +193,8 @@ export function attachSocketHandlers(
       'queue:join',
       handler(queueJoinSchema, ({ token, timeControl }) => {
         // One live game per player: finish or resign it first.
-        if (rooms.liveRoomOf(token)) return { ok: false as const, error: 'IN_GAME' as const };
+        const live = rooms.liveRoomOf(token);
+        if (live) return { ok: false as const, error: 'IN_GAME' as const, roomId: live.id };
         if (!limits.queueJoin.take(ip)) {
           return { ok: false as const, error: 'RATE_LIMITED' as const };
         }

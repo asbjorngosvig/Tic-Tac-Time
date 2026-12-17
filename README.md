@@ -139,8 +139,10 @@ the rights to; the chess sites' own sound files are not bundled.
 
 ## Accounts and ratings
 
-- **Pick a name and play as a guest, no sign-up.** On the first visit a small dialog asks for a name (3–16 letters,
-  digits, `_`, `-`; reserved names and a small slur blocklist are refused). That's all you need to
+- **Pick a name and play as a guest, no sign-up.** Reading the site and watching games need no
+  name. When you first act (create a game, take a free seat from a link, or search for an
+  opponent) a small dialog asks for a name (3–16 letters, digits, `_`, `-`; reserved names and a
+  small slur blocklist are refused); closing it cancels that action. That's all you need to
   play. The browser remembers it and sends it with its session token on every connect
   (`session:hello`). It shows in the header (click it to change name or log in) and on the
   clock faces. An unregistered name is only reserved while in use: nobody else can take it while
@@ -191,16 +193,16 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 
 ### Client → server
 
-| Event             | Payload                                  | Ack (success)                     | Errors                                                                                                    |
-| ----------------- | ---------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `room:create`     | `{ timeControl? }` (default `standard`)  | `{ ok, roomId }`                  | `INVALID_PAYLOAD`                                                                                         |
-| `room:join`       | `{ roomId, token }` (token 16–128 chars) | `{ ok, role, snapshot }`          | `ROOM_NOT_FOUND`, `INVALID_PAYLOAD`                                                                       |
-| `game:move`       | `{ cell: 0–8 }`                          | `{ ok }`                          | `NOT_YOUR_TURN`, `OCCUPIED`, `GAME_OVER`, `NOT_PLAYING`, `NOT_A_PLAYER`, `NOT_IN_ROOM`, `INVALID_PAYLOAD` |
-| `game:resign`     | `{}`                                     | `{ ok }`                          | `NOT_PLAYING`, `GAME_OVER`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                 |
-| `rematch:request` | `{}`                                     | `{ ok }` (starts when both asked) | `NOT_ENDED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                |
-| `time:ping`       | `{ t0 }`                                 | `{ ok, t0, serverNow }`           | `INVALID_PAYLOAD`                                                                                         |
-| `queue:join`      | `{ token, timeControl? }`                | `{ ok }`                          | `IN_GAME` (seated in a countdown/running game), `INVALID_PAYLOAD`                                         |
-| `queue:leave`     | `{}`                                     | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
+| Event             | Payload                                                                           | Ack (success)                     | Errors                                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `room:create`     | `{ timeControl? }` (default `standard`)                                           | `{ ok, roomId }`                  | `INVALID_PAYLOAD`                                                                                         |
+| `room:join`       | `{ roomId, token, watch? }` (token 16–128 chars; `watch`: don't take a free seat) | `{ ok, role, snapshot }`          | `ROOM_NOT_FOUND`, `INVALID_PAYLOAD`                                                                       |
+| `game:move`       | `{ cell: 0–8 }`                                                                   | `{ ok }`                          | `NOT_YOUR_TURN`, `OCCUPIED`, `GAME_OVER`, `NOT_PLAYING`, `NOT_A_PLAYER`, `NOT_IN_ROOM`, `INVALID_PAYLOAD` |
+| `game:resign`     | `{}`                                                                              | `{ ok }`                          | `NOT_PLAYING`, `GAME_OVER`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                 |
+| `rematch:request` | `{}`                                                                              | `{ ok }` (starts when both asked) | `NOT_ENDED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                |
+| `time:ping`       | `{ t0 }`                                                                          | `{ ok, t0, serverNow }`           | `INVALID_PAYLOAD`                                                                                         |
+| `queue:join`      | `{ token, timeControl? }`                                                         | `{ ok }`                          | `IN_GAME` + `roomId` (seated in that countdown/running game), `INVALID_PAYLOAD`                           |
+| `queue:leave`     | `{}`                                                                              | `{ ok }`                          | `INVALID_PAYLOAD`                                                                                         |
 
 Accounts, profiles and leaderboards (`SERVER_ERROR` if storage fails; `INVALID_PAYLOAD` for
 malformed payloads):
@@ -223,7 +225,8 @@ are players with a rated game in that control, best first, with `rank`; `me` is 
 entry when the token is logged in with games in that control.
 
 `role` is `"p1" | "p2" | "spectator"`. The first two distinct tokens get the seats; everyone else
-spectates.
+spectates. A `watch: true` join never takes a free seat (it still takes back one the token holds):
+the client joins that way until the visitor has a name.
 
 ### Server → client
 
