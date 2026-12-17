@@ -11,5 +11,5 @@ export const CONTACT_EMAIL: string | null = null;
  * GoatCounter site code (the `xyz` in https://xyz.goatcounter.com), or null for no counting.
  * Page views are counted only on SITE_HOST, so dev servers and test origins never count.
  */
-export const GOATCOUNTER_CODE: string | null = null;
+export const GOATCOUNTER_CODE: string | null = 'tictactime';
 export const SITE_HOST = 'tictactime.dk';
