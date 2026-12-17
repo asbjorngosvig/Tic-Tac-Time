@@ -1462,6 +1462,11 @@ async function startServer() {
 }
 
 let stopping = false;
+// Any exit path (a crash, process.exit on a failed start) must not leave the server holding the port.
+process.on('exit', () => {
+  if (server && !serverExited) server.kill();
+});
+
 async function stopServer() {
   stopping = true;
   if (!server || serverExited) return;

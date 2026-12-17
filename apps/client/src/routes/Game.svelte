@@ -7,6 +7,7 @@
     incrementForMove,
     other,
     timeControlLabel,
+    type ErrorCode,
     type Mark,
     type Snapshot,
   } from '@ttt/shared';
@@ -19,7 +20,7 @@
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import { player } from '../lib/account.svelte';
   import { queue } from '../lib/queue.svelte';
-  import { createRoom, room } from '../lib/room.svelte';
+  import { CREATE_ERROR_TEXT, createRoom, room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
   import { timeControlPref } from '../lib/timeControl.svelte';
 
@@ -78,8 +79,9 @@
     try {
       timeControlPref.value = timeControl;
       router.go(`/game/${await createRoom(timeControl)}`);
-    } catch {
-      room.flash("Couldn't create a game. Try again.");
+    } catch (err) {
+      const code = (err instanceof Error ? err.message : '') as ErrorCode;
+      room.flash(CREATE_ERROR_TEXT[code] ?? "Couldn't create a game. Try again.");
     } finally {
       creating = false;
     }
