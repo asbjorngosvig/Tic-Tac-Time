@@ -1,5 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
 import {
   ELO_START,
   PASSWORD_MIN,
@@ -22,8 +21,10 @@ import {
 } from '@ttt/shared';
 import type { Clock } from './clock.js';
 import type { EndedGame, Room, SeatProfile } from './room.js';
-import { FailureLimiter, NameRegistry } from './names.js';
-import type { AccountRow, BoardRow, PasswordHash, RatingRow, Store } from './store/store.js';
+import { NameRegistry } from './names.js';
+import { PasswordHasher } from './password.js';
+import { DEFAULT_RATE_LIMITS, createRateLimiters, type RateLimiters } from './rateLimit.js';
+import type { AccountRow, BoardRow, RatingRow, Store } from './store/store.js';
 
 export const RECENT_GAMES = 20;
 export const DEFAULT_LEADERBOARD_LIMIT = 25;
@@ -31,34 +32,16 @@ export const DEFAULT_LEADERBOARD_LIMIT = 25;
 /** SHA-256 hex. Fine for session tokens: they are long random values (unlike passwords). */
 export const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
 
-const scryptAsync = promisify(scrypt) as (
-  password: string,
-  salt: Buffer,
-  keylen: number,
-) => Promise<Buffer>;
-const KEY_LEN = 64;
-
-/** scrypt with a fresh random salt per password. */
-export async function hashPassword(password: string): Promise<PasswordHash> {
-  const salt = randomBytes(16);
-  const hash = await scryptAsync(password, salt, KEY_LEN);
-  return { hash: hash.toString('hex'), salt: salt.toString('hex') };
+/** Who sent a request: the connection (socket id, holds picked names) and the client's IP. */
+export interface Caller {
+  member: string;
+  ip: string;
 }
 
-// Unknown names still cost one scrypt, so response time doesn't reveal which names exist.
-const DUMMY_SALT = randomBytes(16);
-
-export async function verifyPassword(
-  password: string,
-  stored: PasswordHash | null,
-): Promise<boolean> {
-  if (!stored) {
-    await scryptAsync(password, DUMMY_SALT, KEY_LEN);
-    return false;
-  }
-  const expected = Buffer.from(stored.hash, 'hex');
-  const actual = await scryptAsync(password, Buffer.from(stored.salt, 'hex'), KEY_LEN);
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
+export interface PlayerServiceOptions {
+  /** Shared with the socket layer so every per-IP limit lives in one place. */
+  limits?: RateLimiters;
+  hasher?: PasswordHasher;
 }
 
 const ratingView = (r: RatingRow): RatingView => ({
@@ -84,14 +67,17 @@ export class PlayerService {
   private recording: Promise<void> = Promise.resolve();
 
   private readonly names: NameRegistry;
-  private readonly failures: FailureLimiter;
+  private readonly limits: RateLimiters;
+  private readonly hasher: PasswordHasher;
 
   constructor(
     private readonly store: Store,
     private readonly clock: Clock,
+    opts: PlayerServiceOptions = {},
   ) {
     this.names = new NameRegistry(clock);
-    this.failures = new FailureLimiter(clock);
+    this.limits = opts.limits ?? createRateLimiters(clock, DEFAULT_RATE_LIMITS);
+    this.hasher = opts.hasher ?? new PasswordHasher();
   }
 
   // -------------------------------------------------------------------------
@@ -117,17 +103,17 @@ export class PlayerService {
    * On connect: a logged-in token gets its account; otherwise it keeps (or re-takes) the name
    * the browser remembers, if that's still free. `member` is the connection (socket id).
    */
-  async hello(token: string, name: string | undefined, member: string): Promise<HelloAck> {
+  async hello(token: string, name: string | undefined, caller: Caller): Promise<HelloAck> {
     this.names.sweep();
     const a = await this.accountOf(token);
     if (a) return { ok: true, session: { name: a.nickname, registered: true }, nameError: null };
     const held = this.names.nameOf(token);
     if (held && (!name || nicknameKey(name) === nicknameKey(held))) {
-      this.names.attach(token, member);
+      this.names.attach(token, caller.member);
       return { ok: true, session: { name: held, registered: false }, nameError: null };
     }
     if (!name) return { ok: true, session: null, nameError: null };
-    const res = await this.setName(token, name, member);
+    const res = await this.setName(token, name, caller);
     return res.ok
       ? { ok: true, session: res.session, nameError: null }
       : { ok: true, session: null, nameError: res.error };
@@ -136,9 +122,11 @@ export class PlayerService {
   /**
    * Picks a name (unregistered). Fails if it breaks the rules, is registered (log in instead),
    * or another connected player holds it. Picking a different name while logged in logs out.
+   * Taking a new name counts against the caller's IP (`nameSet`).
    */
-  async setName(token: string, name: string, member: string): Promise<SessionAck> {
-    const problem = nicknameProblem(name);
+  async setName(token: string, name: string, caller: Caller): Promise<SessionAck> {
+    // Read every time (a tiny table): the admin tool may change it while the server runs.
+    const problem = nicknameProblem(name, await this.store.blockedWords());
     if (problem) {
       return {
         ok: false,
@@ -155,23 +143,30 @@ export class PlayerService {
     }
     const holder = this.names.holderOf(name);
     if (holder && holder !== token) return { ok: false, error: 'NAME_IN_USE' };
+    if (holder !== token && !this.limits.nameSet.take(caller.ip)) {
+      return { ok: false, error: 'RATE_LIMITED' };
+    }
     // Hold the name before any await, so a concurrent setName for it sees NAME_IN_USE.
-    this.names.hold(token, name, member);
+    this.names.hold(token, name, caller.member);
     if (mine) await this.store.unlinkToken(sha256(token));
     this.onSessionChanged(token);
     return { ok: true, session: { name, registered: false } };
   }
 
-  /** Adds a password to the name this token holds: the name becomes an account. */
-  async register(token: string, password: string): Promise<SessionAck> {
+  /**
+   * Adds a password to the name this token holds: the name becomes an account. Attempts that get
+   * as far as hashing count against the caller's IP (`register`).
+   */
+  async register(token: string, password: string, caller: Caller): Promise<SessionAck> {
     if (await this.accountOf(token)) return { ok: false, error: 'ALREADY_REGISTERED' };
     const name = this.names.nameOf(token);
     if (!name) return { ok: false, error: 'NO_NAME' };
     if (password.length < PASSWORD_MIN) return { ok: false, error: 'PASSWORD_TOO_SHORT' };
+    if (!this.limits.register.take(caller.ip)) return { ok: false, error: 'RATE_LIMITED' };
     const a = await this.store.createAccount({
       nickname: name,
       tokenHash: sha256(token),
-      password: await hashPassword(password),
+      password: await this.hasher.hash(password),
       now: this.clock.now(),
     });
     if (!a) return { ok: false, error: 'NAME_REGISTERED' };
@@ -180,15 +175,42 @@ export class PlayerService {
     return { ok: true, session: { name: a.nickname, registered: true } };
   }
 
-  /** Logs this browser in to a registered name. Failures are rate-limited per name and member. */
-  async login(token: string, name: string, password: string, member: string): Promise<SessionAck> {
-    const keys = [`name:${nicknameKey(name)}`, `member:${member}`];
-    if (this.failures.blocked(...keys)) return { ok: false, error: 'RATE_LIMITED' };
+  /** True if either the name/account key or the IP has too many recent failed passwords. */
+  /**
+   * Counts a password attempt BEFORE the (slow, memory-hungry) hash runs, so a burst of parallel
+   * attempts is refused up front instead of all hashing at once. False if over the limit.
+   * A successful attempt is taken back with `loginSucceeded`, so only failures stay counted.
+   */
+  private startLogin(nameKey: string, ip: string): boolean {
+    if (this.limits.loginPerName.blocked(nameKey) || this.limits.loginPerIp.blocked(ip)) {
+      return false;
+    }
+    this.limits.loginPerName.hit(nameKey);
+    this.limits.loginPerIp.hit(ip);
+    return true;
+  }
+
+  private loginSucceeded(nameKey: string, ip: string): void {
+    this.limits.loginPerName.undo(nameKey);
+    this.limits.loginPerIp.undo(ip);
+  }
+
+  /**
+   * Logs this browser in to a registered name. Failures are rate-limited per name and per IP
+   * (so reconnecting doesn't reset the count). A hash made with older scrypt params is
+   * upgraded on success.
+   */
+  async login(token: string, name: string, password: string, caller: Caller): Promise<SessionAck> {
+    const nameKey = `name:${nicknameKey(name)}`;
+    if (!this.startLogin(nameKey, caller.ip)) return { ok: false, error: 'RATE_LIMITED' };
     const a = await this.store.accountByNickname(name);
     const stored = a ? await this.store.password(a.id) : null;
-    if (!a || !(await verifyPassword(password, stored))) {
-      this.failures.fail(...keys);
+    if (!a || !(await this.hasher.verify(password, stored))) {
       return { ok: false, error: 'BAD_LOGIN' };
+    }
+    this.loginSucceeded(nameKey, caller.ip);
+    if (stored && this.hasher.outdated(stored)) {
+      await this.store.setPassword(a.id, await this.hasher.hash(password));
     }
     await this.store.linkToken(a.id, sha256(token), this.clock.now());
     this.names.release(token);
@@ -209,18 +231,18 @@ export class PlayerService {
     token: string,
     oldPassword: string,
     newPassword: string,
-    member: string,
+    caller: Caller,
   ): Promise<Ack> {
     const a = await this.accountOf(token);
     if (!a) return { ok: false, error: 'NOT_REGISTERED' };
-    const keys = [`account:${a.id}`, `member:${member}`];
-    if (this.failures.blocked(...keys)) return { ok: false, error: 'RATE_LIMITED' };
-    if (!(await verifyPassword(oldPassword, await this.store.password(a.id)))) {
-      this.failures.fail(...keys);
+    const nameKey = `account:${a.id}`;
+    if (!this.startLogin(nameKey, caller.ip)) return { ok: false, error: 'RATE_LIMITED' };
+    if (!(await this.hasher.verify(oldPassword, await this.store.password(a.id)))) {
       return { ok: false, error: 'BAD_LOGIN' };
     }
+    this.loginSucceeded(nameKey, caller.ip);
     if (newPassword.length < PASSWORD_MIN) return { ok: false, error: 'PASSWORD_TOO_SHORT' };
-    await this.store.setPassword(a.id, await hashPassword(newPassword));
+    await this.store.setPassword(a.id, await this.hasher.hash(newPassword));
     await this.store.unlinkOtherTokens(a.id, sha256(token));
     return { ok: true };
   }
@@ -335,6 +357,11 @@ export class PlayerService {
     if (w.profile.accountId === null || l.profile.accountId === null) return;
     const wId = w.profile.accountId;
     const lId = l.profile.accountId;
+    // An account deleted with the admin tool mid-game: nothing to record.
+    if (!(await this.store.accountById(wId)) || !(await this.store.accountById(lId))) {
+      console.log(`rated game in room ${game.roomId} not recorded: a player's account was deleted`);
+      return;
+    }
     // Read the stored ratings, not the room's copy: they may have changed in another room.
     const current = async (accountId: number): Promise<number> =>
       (await this.store.rating(accountId, game.timeControl))?.rating ?? ELO_START;

@@ -17,8 +17,9 @@ const at = (p) => `${root}${p}`;
 const out = at('release');
 
 const serverBundle = at('apps/server/dist/index.js');
+const adminBundle = at('apps/server/dist/admin.js');
 const clientDist = at('apps/client/dist');
-for (const p of [serverBundle, clientDist]) {
+for (const p of [serverBundle, adminBundle, clientDist]) {
   if (!existsSync(p))
     throw new Error(`Missing ${p}: run \`pnpm build\` first (or use \`pnpm release\`).`);
 }
@@ -29,6 +30,8 @@ mkdirSync(out);
 
 // The real server: an ES module with every npm dependency bundled in.
 cpSync(serverBundle, `${out}/server.mjs`);
+// The admin tool for registered names (`node admin.mjs help`), also self-contained.
+cpSync(adminBundle, `${out}/admin.mjs`);
 // The built client; server.mjs serves `public/` next to itself (STATIC_DIR overrides it).
 cpSync(clientDist, `${out}/public`, { recursive: true });
 
@@ -77,6 +80,7 @@ Backup:    node backup.mjs     (run it daily, e.g. from cron; see below)
 Files
   app.js        startup file (Passenger's default name); it loads server.mjs
   server.mjs    the server, with all its dependencies bundled in
+  admin.mjs     admin tool for registered names: node admin.mjs help
   backup.mjs    copies the database safely (even while the server runs)
   public/       the game's web page (HTML, JS, CSS, fonts, sounds; font licences in fonts/)
   package.json  name, Node version, "npm start"
@@ -90,6 +94,15 @@ Environment variables (all optional)
                 never overwrites it.
   TTT_BACKUP_DIR   where backup.mjs puts copies (default: ttt-backups in the home directory)
   TTT_BACKUP_KEEP  how many copies backup.mjs keeps (default 14)
+  TRUST_PROXY      behind a reverse proxy (Passenger, nginx, Caddy, Railway): set it to
+                   EXACTLY the number of proxies in front of the app (usually 1), so rate
+                   limits see each player's IP from X-Forwarded-For instead of the proxy's.
+                   More than that makes the IP spoofable. Unset when clients connect directly.
+  TTT_MAX_ROOMS    most rooms at once (default 5000); creating more answers "server is full".
+
+Moderating names
+  node admin.mjs list [prefix] | rename <old> <new> | delete <name> --yes | block <word>
+  Uses TTT_DB_PATH like the server (set the same value). Safe while the server runs.
 
 Restore a backup: stop the server, copy the backup over TTT_DB_PATH (delete the -wal and -shm
 files next to it), start the server again.

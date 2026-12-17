@@ -45,23 +45,35 @@ packages/shared/src/
   elo.ts        basic Elo: ELO_START 500, ELO_K 32, ELO_FLOOR 100, expectedScore, eloUpdate,
                 rateGame(winner, loser) → whole-number ratings
   account.ts    name rules (NICKNAME_RE, nicknameProblem: length/chars/reserved+blocklist,
-                nicknameKey = lowercase), PASSWORD_MIN 8 / PASSWORD_MAX, NAME_GRACE_MS (5 min),
-                LOGIN_MAX_FAILURES 5 per LOGIN_WINDOW_MS (1 min)
+                nicknameKey = lowercase, foldNickname; nicknameProblem(name, extraBlocked) also
+                checks the DB blocklist on the server), PASSWORD_MIN 8 / PASSWORD_MAX,
+                NAME_GRACE_MS (5 min), LOGIN_MAX_FAILURES 5 per LOGIN_WINDOW_MS (1 min)
   *.test.ts     Vitest unit tests
 apps/server/src/
-  index.ts      entry: reads --port / PORT / HOST / STATIC_DIR / TTT_DB_PATH (default
-                ~/ttt-data/ttt.sqlite), friendly EADDRINUSE message; imports quietSqlite first
-                and loads the app dynamically
+  index.ts      entry: reads --port / PORT / HOST / STATIC_DIR / TTT_DB_PATH (dbPath.ts, default
+                ~/ttt-data/ttt.sqlite) / TRUST_PROXY / TTT_MAX_ROOMS, friendly EADDRINUSE
+                message; imports quietSqlite first and loads the app dynamically
+  admin.ts      `pnpm admin` / release `node admin.mjs`: list/rename/delete/block/unblock/blocked
+                on the DB (logic in adminCommands.ts, tested); safe while the server runs
+  clientIp.ts   parseTrustProxy(TRUST_PROXY) → hop count; clientIp(handshake, hops): socket
+                address, or the X-Forwarded-For entry `hops` from the right, as a rateKey
+                (::ffff:-mapped → IPv4, other IPv6 → its /64 prefix)
+  rateLimit.ts  RateLimiter (sliding window per key, prunes idle keys), DEFAULT_RATE_LIMITS,
+                createRateLimiters; one set per app, shared by PlayerService and socket.ts
+  password.ts   PasswordHasher: scrypt N=2^16 r=8 p=1, hash column `scrypt$N$r$p$hex` (bare hex
+                = legacy N=2^14), outdated() → re-hash on login, dummy hash at the same cost;
+                every hash goes through a process-wide Semaphore(SCRYPT_CONCURRENCY = 2)
   quietSqlite.ts  drops node:sqlite's ExperimentalWarning (also a Vitest setup file)
-  app.ts        createApp({store?}): http server + sirv (serves the built client with a fallback
+  app.ts        createApp({store?, trustProxy?, rateLimits?, maxRooms?, scryptParams?}): http server + sirv (serves the built client with a fallback
                 for page routes) + Socket.IO + /healthz; store defaults to in-memory SQLite
   store/        store.ts (async Store interface: accounts, tokens, ratings, rated games,
                 leaderboards); sqliteStore.ts (node:sqlite, loaded lazily via createRequire;
                 migrations via PRAGMA user_version; ':memory:' in tests)
   names.ts      NameRegistry (unregistered names held per token while any socket is connected,
-                plus a grace period), FailureLimiter (failed passwords per key in a window)
-  players.ts    PlayerService: hello/setName/register/login/logout/changePassword (scrypt +
-                per-account salt, timingSafeEqual), onSessionChanged, profile, leaderboard,
+                plus a grace period)
+  players.ts    PlayerService: hello/setName/register/login/logout/changePassword (take a
+                Caller {member, ip}; per-IP limits; PasswordHasher), onSessionChanged, profile,
+                leaderboard,
                 identify(token, tc) → SeatProfile, refreshSeat, attachRoom (records rated games
                 one at a time: rateGame → store.saveRatedGame → room.setRatingChange)
   handler.ts    handler(): validates with zod, always replies via the ack, supports async
@@ -79,8 +91,11 @@ apps/server/src/
                 deadline → onNoShow + room removed. No Socket.IO
   socket.ts     room/game/queue event handlers; refreshes a seat's profile on every room:join
   test/         helpers.ts (harness: real server + real socket.io-client + ManualClock;
+                createHarness(roomOpts, appOpts): per-IP action limits OFF and cheap scrypt by
+                default since every client is 127.0.0.1; h.browser(token, headers) for
+                X-Forwarded-For;
                 h.queue() for queue clients, h.call(event, payload), h.browser(token?), h.named(name), h.account(name, password),
-                h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings
+                h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings/hardening
                 .int.test.ts
 apps/client/src/
   main.ts (imports the self-hosted @fontsource fonts; no Google Fonts, licences in
@@ -168,13 +183,14 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (147 tests)
+pnpm test           # Vitest projects: shared + server (200 tests)
+pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
 pnpm format         # Prettier (+ svelte plugin); format:check in CI
 pnpm build && pnpm start   # production: one Node process serving client + Socket.IO on $PORT
 pnpm release        # build + assemble release/ (app.js → server.mjs with ALL npm deps bundled,
-                    # public/, package.json, README.txt): copy it anywhere, `node app.js`, no
+                    # admin.mjs, public/, package.json, README.txt): copy it anywhere, `node app.js`, no
                     # install. scripts/release.mjs; Dockerfile runs it; deploy guide: DEPLOY.md
 pnpm backup         # scripts/backup.mjs (also release/backup.mjs): VACUUM INTO a dated copy of
                     # TTT_DB_PATH in TTT_BACKUP_DIR (~/ttt-backups), keeps TTT_BACKUP_KEEP (14)
@@ -193,11 +209,24 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
   (`NAME_GRACE_MS`). `name:set` → `NAME_REGISTERED` (log in instead) or `NAME_IN_USE`.
   `account:register {password}` (≥ 8 chars) makes the current name an account: stats are saved
   from then on. `account:login` links the token (other tokens stay logged in); failures are
-  limited to 5/min per name and per socket. `account:logout` unlinks; picking another name
+  limited to 5/min per name and 20/min per IP (not per socket: reconnecting doesn't reset it).
+  Each attempt counts BEFORE hashing (a success is taken back with `RateLimiter.undo`), so a
+  parallel burst is refused at the limit. `account:logout` unlinks; picking another name
   while logged in also logs out. `account:changePassword` (old + new) logs out every other
   token. No recovery codes and no reset: a forgotten password means a lost account. The server
   stores scrypt hashes with per-account salts and SHA-256 hashes of tokens, never raw values,
   and never logs or returns passwords. Seat profiles refresh when a session changes.
+- **Abuse limits (per IP, `RATE_LIMITED`):** `room:create` 10/min, `name:set` (and a hello that
+  takes a new name) 10/min, `account:register` 3/hour (counted only once the password passes
+  validation), `queue:join` 30/min. `TTT_MAX_ROOMS` (default 5000) caps rooms for
+  `room:create` (`SERVER_BUSY`, after a sweep); matchmaker rooms aren't capped. The IP is
+  `clientIp(socket.handshake, TRUST_PROXY)`.
+- **Moderation:** `pnpm admin` works on the DB directly. Blocked words are stored folded in the
+  `blocked_words` table (migration v4) and read on every `name:set` (no cache, so the admin tool
+  takes effect immediately). `delete` removes the account's tokens, ratings and every rated game
+  it played; opponents keep their rating but games/wins/losses are recounted from the games left
+  (a row with none left is removed). A rated game that ends after a player was deleted isn't
+  recorded (`recordRated` checks both accounts still exist).
 - **Ratings:** basic Elo per time control: start 500, K = 32 for everyone, rounded to whole
   numbers, floor 100 (equal ratings → ±16). A game is rated only in a `matched` (quick-match)
   room with two **different** registered, logged-in players seated, decided when each game starts (rematches
@@ -253,6 +282,15 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
 - `node:sqlite` needs Node ≥ 22.13 (no flag) and prints an ExperimentalWarning; `quietSqlite.ts`
   filters it. Keep `sqliteStore.ts` loading it through `createRequire`, not a static import: the
   bundler hoists static imports above the filter. tsup `target: 'node22'`, `splitting: false`.
+- **Behind a reverse proxy set `TRUST_PROXY` to exactly the number of proxies** (usually 1).
+  Fewer → every player has the proxy's IP and shares one rate-limit budget; more (or set when
+  clients connect directly) → the IP is spoofable via X-Forwarded-For.
+- Memory: idle ~55–60 MB plus at most 2 × 64 MiB of scrypt during logins (~190 MB peak).
+- The SQLite connection sets `busy_timeout = 5000` (and WAL for files) so the admin tool can
+  write while the server runs; keep server transactions synchronous (no `await` inside) so
+  locks are held only briefly.
+- Integration tests all connect from 127.0.0.1: per-IP action limits are off in the harness
+  unless a test passes `rateLimits`; the login limits stay on.
 - Testing rated games in one browser: use different origins for separate tokens, e.g.
   `localhost:5174`, `[::1]:5174`, `third.localhost:5174`. Point `TTT_DB_PATH` at a scratch file
   so test accounts don't land in `~/ttt-data`.

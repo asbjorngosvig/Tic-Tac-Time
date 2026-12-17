@@ -225,8 +225,13 @@ export type ErrorCode =
   | 'PASSWORD_TOO_SHORT'
   /** Unknown name or wrong password (deliberately the same code). */
   | 'BAD_LOGIN'
-  /** Too many failed password attempts; wait a minute. */
+  /**
+   * Too many requests from this IP (rooms, names, registrations, queue joins) or too many
+   * failed password attempts; wait and try again.
+   */
   | 'RATE_LIMITED'
+  /** `room:create` while the server is at its room limit (`TTT_MAX_ROOMS`). */
+  | 'SERVER_BUSY'
   | 'PLAYER_NOT_FOUND'
   /** Something failed on the server (e.g. storage). */
   | 'SERVER_ERROR';

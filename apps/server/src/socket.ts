@@ -13,16 +13,28 @@ import {
   type ServerToClientEvents,
 } from '@ttt/shared';
 import { attachAccountHandlers } from './accountSocket.js';
+import { clientIp } from './clientIp.js';
 import type { Clock } from './clock.js';
 import { handler } from './handler.js';
 import type { Matchmaker } from './matchmaker.js';
 import type { PlayerService } from './players.js';
+import type { RateLimiters } from './rateLimit.js';
 import type { Room } from './room.js';
 import type { RoomManager } from './roomManager.js';
 
 interface SocketData {
   roomId: string | null;
   role: Role | null;
+  /** The client's IP (behind a trusted proxy: from X-Forwarded-For); keys the rate limits. */
+  ip: string;
+}
+
+export interface SocketOptions {
+  limits: RateLimiters;
+  /** Reverse proxies to trust for X-Forwarded-For (0 = none). */
+  trustProxy: number;
+  /** `room:create` answers SERVER_BUSY once this many rooms exist. */
+  maxRooms: number;
 }
 
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, object, SocketData>;
@@ -34,7 +46,9 @@ export function attachSocketHandlers(
   matchmaker: Matchmaker,
   clock: Clock,
   players: PlayerService,
+  opts: SocketOptions,
 ): void {
+  const { limits } = opts;
   rooms.onRoomCreated = (room: Room) => {
     room.onChange = () => io.to(room.id).emit('room:state', room.snapshot());
     players.attachRoom(room);
@@ -76,6 +90,8 @@ export function attachSocketHandlers(
   io.on('connection', (socket: GameSocket) => {
     socket.data.roomId = null;
     socket.data.role = null;
+    const ip = clientIp(socket.handshake, opts.trustProxy);
+    socket.data.ip = ip;
 
     const currentRoom = (): Room | undefined =>
       socket.data.roomId ? rooms.get(socket.data.roomId) : undefined;
@@ -109,10 +125,16 @@ export function attachSocketHandlers(
 
     socket.on(
       'room:create',
-      handler(createRoomSchema, ({ timeControl }) => ({
-        ok: true as const,
-        roomId: rooms.create(timeControl).id,
-      })),
+      handler(createRoomSchema, ({ timeControl }) => {
+        if (!limits.roomCreate.take(ip)) {
+          return { ok: false as const, error: 'RATE_LIMITED' as const };
+        }
+        if (rooms.size >= opts.maxRooms) rooms.sweep();
+        if (rooms.size >= opts.maxRooms) {
+          return { ok: false as const, error: 'SERVER_BUSY' as const };
+        }
+        return { ok: true as const, roomId: rooms.create(timeControl).id };
+      }),
     );
 
     socket.on(
@@ -172,6 +194,9 @@ export function attachSocketHandlers(
       handler(queueJoinSchema, ({ token, timeControl }) => {
         // One live game per player: finish or resign it first.
         if (rooms.liveRoomOf(token)) return { ok: false as const, error: 'IN_GAME' as const };
+        if (!limits.queueJoin.take(ip)) {
+          return { ok: false as const, error: 'RATE_LIMITED' as const };
+        }
         matchmaker.join(socket.id, token, timeControl);
         return { ok: true as const };
       }),
@@ -185,7 +210,7 @@ export function attachSocketHandlers(
       }),
     );
 
-    attachAccountHandlers(socket, players);
+    attachAccountHandlers(socket, players, ip);
 
     socket.on('disconnect', () => {
       matchmaker.leave(socket.id);

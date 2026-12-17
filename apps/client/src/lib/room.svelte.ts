@@ -130,6 +130,12 @@ class RoomStore {
 
 export const room = new RoomStore();
 
+/** Why `room:create` was refused, in words; other failures read as "couldn't reach the server". */
+export const CREATE_ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
+  RATE_LIMITED: "You've made a lot of games in a short time. Wait a minute and try again.",
+  SERVER_BUSY: 'The server is full right now. Try again in a few minutes.',
+};
+
 export async function createRoom(timeControl: TimeControlId): Promise<string> {
   const res = await socket.timeout(5000).emitWithAck('room:create', { timeControl });
   if (!res.ok) throw new Error(res.error);

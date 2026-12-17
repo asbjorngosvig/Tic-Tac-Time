@@ -20,8 +20,9 @@ pnpm release      # builds the client and server, then fills release/
 | `package.json` | name, required Node version (≥ 22.13), `npm start` = `node app.js` |
 | `README.txt`   | a short version of this page                                       |
 
-Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** when idle, so a
-384 MB limit leaves plenty of room.
+Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** when idle. Logins
+briefly add up to **2 × 64 MiB** (password hashing; at most two run at once, the rest queue),
+so the peak is about **190 MB**: a 384 MB limit still leaves room. Don't go below 256 MB.
 
 ## Things that are true for every host
 
@@ -59,6 +60,64 @@ Start it anywhere with `node app.js`. It uses about **55–60 MB of memory** whe
 **Node 22.13 or newer** (22 or 24). Accounts and ratings use Node's built-in SQLite
 (`node:sqlite`), which needs no install and no native module, so the release still has no
 `node_modules`.
+
+### Configuration
+
+Two more optional environment variables, besides the ones in the table above:
+
+- **`TRUST_PROXY`**: behind a reverse proxy (Passenger, nginx, Caddy, Railway, Cloudflare),
+  **set it to exactly the number of proxies in front of the app**: usually `1`, or `2` for two
+  in a row (e.g. Cloudflare in front of nginx). The server then reads each player's IP from
+  `X-Forwarded-For`. **More than the real number makes the IP spoofable** (the server would
+  believe an address the player wrote into the header); fewer makes players share the proxy's
+  IP. Leave it unset when players connect straight to Node.
+- **`TTT_MAX_ROOMS`**: most rooms at once (default `5000`). Past it, "Create a game" answers
+  "the server is full" until old rooms expire. Quick-match pairings still get their room.
+
+Why `TRUST_PROXY` matters: the server limits abuse **per IP address**. Without it, behind a
+proxy every player has the proxy's address and shares one budget, so one busy player could lock
+everyone out. Check the startup log: it prints `Client IPs: X-Forwarded-For, 1 trusted proxy
+hop(s)` when it's on.
+
+The limits (per IP unless noted; over a limit the client shows "wait and try again"):
+
+IPv6 addresses are limited per /64 (the block one home or server usually gets), so rotating
+addresses inside it doesn't help.
+
+| What                          | Limit                   |
+| ----------------------------- | ----------------------- |
+| Wrong passwords, per name     | 5 a minute              |
+| Wrong passwords, per IP       | 20 a minute (all names) |
+| Create a game (`room:create`) | 10 a minute             |
+| Pick a name (`name:set`)      | 10 a minute             |
+| Add a password (register)     | 3 an hour               |
+| Find opponent (`queue:join`)  | 30 a minute             |
+
+Passwords are hashed with scrypt (N = 2^16, r = 8, p = 1: about a quarter of a second and
+64 MiB of memory per login on a modest PC). At most two hashes run at once in the whole server
+(the rest wait their turn), and each login attempt counts against the limits before it is
+hashed, so a flood of logins queues instead of piling up memory. The cost is stored with each
+hash, so it can be raised later; older hashes are upgraded on the next successful login.
+
+**Moderating names.** `admin.mjs` in the release folder (or `pnpm admin` in the repository)
+works directly on the database. Run it with the same `TTT_DB_PATH` as the app (or pass
+`--db <path>`):
+
+```bash
+node admin.mjs list [prefix]          # registered names
+node admin.mjs rename <old> <new>     # the new name must follow the name rules
+node admin.mjs delete <name> --yes    # the account, its ratings and its rated games
+node admin.mjs block <word>           # refuse new names that contain <word>
+node admin.mjs unblock <word>         # and: node admin.mjs blocked
+```
+
+It is safe to run **while the app is running**: the database uses SQLite's WAL mode and both
+sides wait up to 5 seconds for each other's write lock instead of failing. A rename shows the
+next time that player's name is looked up (e.g. when they join a game); a deleted account's
+browsers are logged out, and its rated games are erased: opponents keep their ratings, but their
+game, win and loss counts are recounted without those games. `block` also prints the registered names that already contain the word,
+so you can rename or delete them. Unregistered names live only in the app's memory: `block` keeps
+new ones out, and one already in use disappears when its owner leaves.
 
 ---
 
@@ -260,7 +319,8 @@ check `/healthz`. Account sign-ups, payments and passwords stay with you.
 
 - [ ] Shared host: the answers to the four questions (WebSockets, one instance, idle stop, Node
       ≥ 22.13).
-- [ ] `TRUST_PROXY` set when the app runs behind a proxy (Passenger, Caddy, Railway).
+- [ ] `TRUST_PROXY` set to exactly the number of proxies when the app runs behind one or more
+      (Passenger, Caddy, Railway: `1`). More makes client IPs spoofable.
 - [ ] The database (`TTT_DB_PATH`) is outside the deploy folder.
 - [ ] Daily backups scheduled, and one restore tried.
 - [ ] Contact email filled in on the privacy page: `CONTACT_EMAIL` in

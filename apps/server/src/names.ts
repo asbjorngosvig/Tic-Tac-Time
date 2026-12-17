@@ -1,4 +1,4 @@
-import { LOGIN_MAX_FAILURES, LOGIN_WINDOW_MS, NAME_GRACE_MS, nicknameKey } from '@ttt/shared';
+import { NAME_GRACE_MS, nicknameKey } from '@ttt/shared';
 import type { Clock } from './clock.js';
 
 interface Hold {
@@ -102,32 +102,5 @@ export class NameRegistry {
     this.byToken.delete(token);
     if (this.byKey.get(h.key) === token) this.byKey.delete(h.key);
     for (const m of h.members) this.tokenOfMember.delete(m);
-  }
-}
-
-/** Counts failures per key in a sliding window (failed password attempts). */
-export class FailureLimiter {
-  private hits = new Map<string, number[]>();
-
-  constructor(
-    private readonly clock: Clock,
-    private readonly max = LOGIN_MAX_FAILURES,
-    private readonly windowMs = LOGIN_WINDOW_MS,
-  ) {}
-
-  private recent(key: string): number[] {
-    const since = this.clock.now() - this.windowMs;
-    const list = (this.hits.get(key) ?? []).filter((t) => t > since);
-    if (list.length) this.hits.set(key, list);
-    else this.hits.delete(key);
-    return list;
-  }
-
-  blocked(...keys: string[]): boolean {
-    return keys.some((k) => this.recent(k).length >= this.max);
-  }
-
-  fail(...keys: string[]): void {
-    for (const k of keys) this.hits.set(k, [...this.recent(k), this.clock.now()]);
   }
 }

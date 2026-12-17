@@ -1,6 +1,4 @@
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import './quietSqlite.js';
@@ -8,6 +6,8 @@ import './quietSqlite.js';
 // Loaded dynamically so quietSqlite runs before node:sqlite is linked.
 const { createApp } = await import('./app.js');
 const { openSqliteStore } = await import('./store/sqliteStore.js');
+const { parseTrustProxy } = await import('./clientIp.js');
+const { resolveDbPath } = await import('./dbPath.js');
 
 const version = process.env.TTT_VERSION ?? 'dev';
 
@@ -43,9 +43,18 @@ const staticDir = resolveStaticDir();
 
 // Accounts and ratings. The default lives in the home directory, outside the app and release
 // folders, so replacing a deploy never touches it.
-const dbPath = resolve(process.env.TTT_DB_PATH ?? join(homedir(), 'ttt-data', 'ttt.sqlite'));
+const dbPath = resolveDbPath();
+// Behind a reverse proxy (Passenger, nginx, Caddy, Railway) every connection comes from the
+// proxy; TRUST_PROXY says how many proxy hops to trust for X-Forwarded-For.
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+const maxRooms = Number(process.env.TTT_MAX_ROOMS ?? 5000);
+if (!Number.isInteger(maxRooms) || maxRooms < 1) {
+  throw new Error(
+    `TTT_MAX_ROOMS must be a positive whole number, got "${process.env.TTT_MAX_ROOMS}"`,
+  );
+}
 const store = openSqliteStore(dbPath);
-const app = createApp({ staticDir, store });
+const app = createApp({ staticDir, store, trustProxy, maxRooms });
 let actualPort: number;
 try {
   actualPort = await app.listen(port, host);
@@ -64,6 +73,9 @@ console.log(
     `(node ${process.version}, static ${existsSync(staticDir) ? staticDir : `${staticDir} [missing: API only]`})`,
 );
 console.log(`Accounts and ratings: ${dbPath}`);
+console.log(
+  `Client IPs: ${trustProxy ? `X-Forwarded-For, ${trustProxy} trusted proxy hop(s)` : 'socket address (TRUST_PROXY off)'}; max rooms ${maxRooms}`,
+);
 
 let shuttingDown = false;
 const shutdown = (signal: string): void => {

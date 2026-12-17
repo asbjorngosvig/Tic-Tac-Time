@@ -73,7 +73,9 @@ pnpm start        # serves the client and Socket.IO on $PORT (default 3000)
 
 Environment: `PORT` (default 3000), `HOST` (default `0.0.0.0`), `STATIC_DIR` (default
 `apps/client/dist`), `TTT_DB_PATH` (SQLite file for accounts and ratings, default
-`~/ttt-data/ttt.sqlite`; the folder is created on start). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
+`~/ttt-data/ttt.sqlite`; the folder is created on start), `TRUST_PROXY` (set to `1`, or the
+number of proxies, behind a reverse proxy so per-IP rate limits read `X-Forwarded-For`; off by
+default), `TTT_MAX_ROOMS` (default 5000; `room:create` then answers `SERVER_BUSY`). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
 (or add sticky sessions + a shared store before scaling out).
 
 To deploy, `pnpm release` builds a self-contained `release/` folder (start it with
@@ -142,11 +144,12 @@ the rights to; the chess sites' own sound files are not bundled.
 - **Add a password to keep it.** On `/profile` you can add a password (at least 8 characters) to
   the name you're using. The name is then yours for good, and rated games, wins, losses and
   rating are saved. There is no reset: forget the password and the account is lost (the form
-  says so). Passwords are hashed with scrypt and a random per-account salt and compared in
-  constant time; session tokens are stored as SHA-256 hashes.
+  says so). Passwords are hashed with scrypt (N = 2^16, r = 8, p = 1, stored with the hash as
+  `scrypt$N$r$p$…` so older hashes still verify and are upgraded on login) and a random
+  per-account salt, and compared in constant time; session tokens are stored as SHA-256 hashes.
 - **Log in / log out.** Picking a registered name asks for its password; the right one links this
   browser's token to the account (other browsers stay logged in). Failed passwords are limited to
-  5 a minute per name and per connection (`RATE_LIMITED`). Log out unlinks this browser and goes
+  5 a minute per name and 20 a minute per IP (`RATE_LIMITED`). Log out unlinks this browser and goes
   back to picking a name. Changing the password (with the old one) logs out every other browser.
 - **What's rated.** Only quick-match games between two **different** registered, logged-in
   players, including rematches in the matched room (decided when each game starts). If either
@@ -166,6 +169,13 @@ the rights to; the chess sites' own sound files are not bundled.
   `TTT_DB_PATH` sets the file (default `~/ttt-data/ttt.sqlite`, outside the app and release
   folders). Tables are created and migrated on start. Back it up with `pnpm backup` /
   `node backup.mjs` (see DEPLOY.md).
+- **Abuse limits.** Per IP: `room:create` 10/min, `name:set` 10/min, `account:register` 3/hour,
+  `queue:join` 30/min (`RATE_LIMITED`), plus a room cap (`TTT_MAX_ROOMS`, `SERVER_BUSY`).
+  Behind a proxy, set `TRUST_PROXY` so the IP is the player's, not the proxy's.
+- **Moderation.** `pnpm admin list|rename|delete|block|unblock|blocked` (in `release/`:
+  `node admin.mjs …`) edits the database at `TTT_DB_PATH` directly, also while the server runs.
+  Blocked words live in the database and are checked on top of the built-in list. See
+  [DEPLOY.md](DEPLOY.md#configuration).
 
 ## Protocol
 

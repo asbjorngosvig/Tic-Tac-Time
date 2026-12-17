@@ -43,6 +43,18 @@ describe('picking a name', () => {
     expect(await set('Admin')).toEqual({ ok: false, error: 'NICKNAME_UNAVAILABLE' });
   });
 
+  it('refuses names containing a word the owner blocked (admin block)', async () => {
+    await h.app.store.addBlockedWord('zonk', 0);
+    const a = await h.browser();
+    expect(await a.emit('name:set', { token: a.token, name: 'Big_Z0nk' })).toEqual({
+      ok: false,
+      error: 'NICKNAME_UNAVAILABLE',
+    });
+    expect(await a.emit('name:set', { token: a.token, name: 'Bigzonc' })).toMatchObject({
+      ok: true,
+    });
+  });
+
   it('refuses a name another connected player is using, in any case', async () => {
     await h.named('Alice');
     const b = await h.browser();
@@ -163,7 +175,7 @@ describe('logging in and out', () => {
     ).toEqual({ ok: false, error: 'BAD_LOGIN' });
   });
 
-  it('rate-limits failed attempts per name and per connection', async () => {
+  it('rate-limits failed attempts per name, across connections', async () => {
     await h.account('Alice', 'right password');
     const b = await h.browser();
     const login = (name: string, password: string, who = b) =>
@@ -179,9 +191,12 @@ describe('logging in and out', () => {
       ok: false,
       error: 'RATE_LIMITED',
     });
-    // Per connection: b can't try other names either.
+    // Only Alice is limited: other names still work from the same IP.
     await h.account('Bobby', 'bob password');
-    expect(await login('Bobby', 'bob password')).toEqual({ ok: false, error: 'RATE_LIMITED' });
+    expect(await login('Bobby', 'bob password')).toMatchObject({ ok: true });
+    // Reconnecting doesn't reset the count.
+    const again = await h.browser(b.token);
+    expect(await login('Alice', 'right password', again)).toMatchObject({ error: 'RATE_LIMITED' });
     h.clock.advance(LOGIN_WINDOW_MS);
     expect(await login('Alice', 'right password')).toMatchObject({ ok: true });
   });
