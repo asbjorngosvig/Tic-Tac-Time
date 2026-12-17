@@ -9,8 +9,9 @@ import type {
   Snapshot,
   TimeControlId,
 } from '@ttt/shared';
-import { createApp, type App } from '../app.js';
+import { createApp, type App, type AppOptions } from '../app.js';
 import { ManualClock } from '../clock.js';
+import { UNLIMITED } from '../rateLimit.js';
 import type { RoomOptions } from '../room.js';
 
 export type TestSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -61,14 +62,15 @@ export interface Harness {
   createRoom: (timeControl?: TimeControlId) => Promise<string>;
   /** Connects a socket and sends `queue:join` with `token` (fresh by default). */
   queue: (token?: string, timeControl?: TimeControlId) => Promise<QueueClient>;
-  rawSocket: () => Promise<TestSocket>;
+  /** A socket; `headers` are sent with the handshake (e.g. a spoofed X-Forwarded-For). */
+  rawSocket: (headers?: Record<string, string>) => Promise<TestSocket>;
   /** Sends one event with an ack from a throwaway socket. */
   call: <E extends keyof ClientToServerEvents>(
     event: E,
     payload: Parameters<ClientToServerEvents[E]>[0],
   ) => Promise<Parameters<Parameters<ClientToServerEvents[E]>[1]>[0]>;
   /** A browser: a fresh (or given) token with its own open socket, which holds picked names. */
-  browser: (token?: string) => Promise<Browser>;
+  browser: (token?: string, headers?: Record<string, string>) => Promise<Browser>;
   /** A browser that picked `name` (unregistered). */
   named: (name: string) => Promise<Browser>;
   /** A browser that picked `name` and registered it with `password`. */
@@ -89,20 +91,43 @@ export interface Harness {
   close: () => Promise<void>;
 }
 
-export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Promise<Harness> {
+/**
+ * Every test client connects from 127.0.0.1, so the per-IP limits on rooms, names, registering
+ * and queueing are off unless a test passes `appOptions.rateLimits`; the login limits stay on.
+ * Passwords use a cheap scrypt cost so registering many accounts stays fast.
+ */
+export const TEST_RATE_LIMITS = {
+  roomCreate: UNLIMITED,
+  nameSet: UNLIMITED,
+  register: UNLIMITED,
+  queueJoin: UNLIMITED,
+};
+export const TEST_SCRYPT = { N: 2 ** 10, r: 8, p: 1 };
+
+export async function createHarness(
+  roomOptions: Partial<RoomOptions> = {},
+  appOptions: Omit<AppOptions, 'clock' | 'roomOptions'> = {},
+): Promise<Harness> {
   const clock = new ManualClock();
   // p1 always plays X first so tests are deterministic.
-  const app = createApp({ clock, roomOptions: { pickFirstX: () => true, ...roomOptions } });
+  const app = createApp({
+    scryptParams: TEST_SCRYPT,
+    ...appOptions,
+    rateLimits: { ...TEST_RATE_LIMITS, ...appOptions.rateLimits },
+    clock,
+    roomOptions: { pickFirstX: () => true, ...roomOptions },
+  });
   const port = await app.listen(0, '127.0.0.1');
   const url = `http://127.0.0.1:${port}`;
   const clients: TestClient[] = [];
 
-  const rawSocket = (): Promise<TestSocket> =>
+  const rawSocket = (headers?: Record<string, string>): Promise<TestSocket> =>
     new Promise((resolve, reject) => {
       const s: TestSocket = ioClient(url, {
         transports: ['websocket'],
         forceNew: true,
         reconnection: false,
+        ...(headers ? { extraHeaders: headers } : {}),
       });
       s.once('connect', () => resolve(s));
       s.once('connect_error', reject);
@@ -237,8 +262,8 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     }
   };
 
-  const browser: Harness['browser'] = async (token = randomUUID()) => {
-    const socket = await rawSocket();
+  const browser: Harness['browser'] = async (token = randomUUID(), headers) => {
+    const socket = await rawSocket(headers);
     sockets.push(socket);
     return {
       token,
@@ -298,8 +323,8 @@ export async function createHarness(roomOptions: Partial<RoomOptions> = {}): Pro
     connect,
     createRoom,
     queue,
-    rawSocket: async () => {
-      const s = await rawSocket();
+    rawSocket: async (headers) => {
+      const s = await rawSocket(headers);
       sockets.push(s);
       return s;
     },

@@ -8,7 +8,10 @@ export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
 /** An unregistered name stays held this long after its last connection closes. */
 export const NAME_GRACE_MS = 5 * 60_000;
-/** Failed password attempts allowed per name and per connection within LOGIN_WINDOW_MS. */
+/**
+ * Failed password attempts allowed per name within LOGIN_WINDOW_MS. (The server also limits
+ * failures per IP across all names.)
+ */
 export const LOGIN_MAX_FAILURES = 5;
 export const LOGIN_WINDOW_MS = 60_000;
 

@@ -126,7 +126,9 @@ class QueueStore {
       this.error =
         res.error === 'IN_GAME'
           ? "You're still seated in a game that's in progress. Finish or resign it first."
-          : 'Could not join the queue.';
+          : res.error === 'RATE_LIMITED'
+            ? 'Too many searches in a short time. Wait a minute and try again.'
+            : 'Could not join the queue.';
     }
   }
 }

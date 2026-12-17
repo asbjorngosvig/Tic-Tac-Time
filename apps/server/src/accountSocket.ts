@@ -12,33 +12,34 @@ import {
   type ServerToClientEvents,
 } from '@ttt/shared';
 import { handler } from './handler.js';
-import type { PlayerService } from './players.js';
+import type { Caller, PlayerService } from './players.js';
 
 type AnySocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
 /**
  * session:hello, name:set, account:*, profile:get and leaderboard:get. Each call sends its
- * token; the socket id identifies the connection that holds a picked name. Passwords are never
- * logged or sent back.
+ * token; the socket id identifies the connection that holds a picked name, and `ip` (see
+ * clientIp.ts) keys the rate limits. Passwords are never logged or sent back.
  */
-export function attachAccountHandlers(socket: AnySocket, players: PlayerService): void {
+export function attachAccountHandlers(socket: AnySocket, players: PlayerService, ip: string): void {
   const member = socket.id;
+  const caller: Caller = { member, ip };
   socket.on(
     'session:hello',
-    handler(sessionHelloSchema, ({ token, name }) => players.hello(token, name, member)),
+    handler(sessionHelloSchema, ({ token, name }) => players.hello(token, name, caller)),
   );
   socket.on(
     'name:set',
-    handler(nameSetSchema, ({ token, name }) => players.setName(token, name, member)),
+    handler(nameSetSchema, ({ token, name }) => players.setName(token, name, caller)),
   );
   socket.on(
     'account:register',
-    handler(registerSchema, ({ token, password }) => players.register(token, password)),
+    handler(registerSchema, ({ token, password }) => players.register(token, password, caller)),
   );
   socket.on(
     'account:login',
     handler(loginSchema, ({ token, name, password }) =>
-      players.login(token, name, password, member),
+      players.login(token, name, password, caller),
     ),
   );
   socket.on(
@@ -48,7 +49,7 @@ export function attachAccountHandlers(socket: AnySocket, players: PlayerService)
   socket.on(
     'account:changePassword',
     handler(changePasswordSchema, ({ token, oldPassword, newPassword }) =>
-      players.changePassword(token, oldPassword, newPassword, member),
+      players.changePassword(token, oldPassword, newPassword, caller),
     ),
   );
   socket.on(

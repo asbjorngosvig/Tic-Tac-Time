@@ -21,6 +21,7 @@ export const ACCOUNT_ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
   PASSWORD_TOO_SHORT: `Use at least ${PASSWORD_MIN} characters.`,
   BAD_LOGIN: 'Wrong name or password.',
   RATE_LIMITED: 'Too many tries. Wait a minute and try again.',
+  SERVER_BUSY: 'The server is full right now. Try again in a few minutes.',
   PLAYER_NOT_FOUND: 'No registered player has that name.',
   SERVER_ERROR: 'Something went wrong on the server. Try again.',
   INVALID_PAYLOAD: "That doesn't look right.",
@@ -146,6 +147,10 @@ class PlayerStore {
         .emitWithAck('account:register', { token: getSessionToken(), password }),
     );
     if (res.ok) this.apply(res.session);
+    // Registering is limited per hour, not per minute.
+    if (!res.ok && res.error === 'RATE_LIMITED') {
+      return { ...res, message: 'Too many new accounts from your connection. Try again in an hour.' };
+    }
     return res;
   }
 

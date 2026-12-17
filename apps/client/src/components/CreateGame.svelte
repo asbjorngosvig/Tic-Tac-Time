@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { createRoom } from '../lib/room.svelte';
+  import type { ErrorCode } from '@ttt/shared';
+  import { CREATE_ERROR_TEXT, createRoom } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
   import { timeControlPref } from '../lib/timeControl.svelte';
   import PixelArrow from './PixelArrow.svelte';
@@ -18,8 +19,10 @@
     try {
       const id = await createRoom(timeControlPref.value);
       router.go(`/game/${id}`);
-    } catch {
-      error = "Couldn't reach the server. Give it a second and try again.";
+    } catch (err) {
+      const code = (err instanceof Error ? err.message : '') as ErrorCode;
+      error =
+        CREATE_ERROR_TEXT[code] ?? "Couldn't reach the server. Give it a second and try again.";
     } finally {
       busy = false;
     }

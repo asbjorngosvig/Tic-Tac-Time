@@ -163,7 +163,7 @@ describe('logging in and out', () => {
     ).toEqual({ ok: false, error: 'BAD_LOGIN' });
   });
 
-  it('rate-limits failed attempts per name and per connection', async () => {
+  it('rate-limits failed attempts per name, across connections', async () => {
     await h.account('Alice', 'right password');
     const b = await h.browser();
     const login = (name: string, password: string, who = b) =>
@@ -179,9 +179,12 @@ describe('logging in and out', () => {
       ok: false,
       error: 'RATE_LIMITED',
     });
-    // Per connection: b can't try other names either.
+    // Only Alice is limited: other names still work from the same IP.
     await h.account('Bobby', 'bob password');
-    expect(await login('Bobby', 'bob password')).toEqual({ ok: false, error: 'RATE_LIMITED' });
+    expect(await login('Bobby', 'bob password')).toMatchObject({ ok: true });
+    // Reconnecting doesn't reset the count.
+    const again = await h.browser(b.token);
+    expect(await login('Alice', 'right password', again)).toMatchObject({ error: 'RATE_LIMITED' });
     h.clock.advance(LOGIN_WINDOW_MS);
     expect(await login('Alice', 'right password')).toMatchObject({ ok: true });
   });
