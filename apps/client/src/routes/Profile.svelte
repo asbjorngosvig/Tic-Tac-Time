@@ -89,11 +89,7 @@
   {:else if !player.session.registered}
     <p class="kicker">Playing as</p>
     <h1 class="page-title name">{player.session.name}</h1>
-    <p class="lede">
-      You're playing as a guest: your name is only yours while you're online. Create an account to
-      keep it for good: quick matches between two players with accounts are rated, and your wins,
-      losses and rating are saved for each time control.
-    </p>
+    <p class="lede">You're a guest. Add a password to keep this name and play rated matches.</p>
 
     <div class="grid">
       <section class="panel box" aria-labelledby="register-title">
@@ -134,8 +130,7 @@
             />
           </div>
           <p class="warning">
-            <strong>There is no password reset.</strong> No email, no recovery: if you forget the password,
-            the account and its stats are lost.
+            <strong>No password reset.</strong> Forget it and the account is gone.
           </p>
           {#if registerError}
             <p id="register-error" class="field-error" role="alert">{registerError}</p>
@@ -148,7 +143,6 @@
 
       <section class="panel box" aria-labelledby="login-title">
         <h2 id="login-title">Already have an account?</h2>
-        <p>Log in to get your ratings on this browser.</p>
         <button class="btn" onclick={() => player.openDialog('login')}>Log in</button>
       </section>
     </div>

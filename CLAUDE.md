@@ -131,7 +131,8 @@ apps/client/src/
   lib/          account.svelte.ts (`player`: this browser's name/session, remembered in
                 localStorage 'ttt.name' and re-sent via session:hello on every connect;
                 setName/login/register/logout/changePassword, openDialog; fetchProfile, fetchLeaderboard, error texts), socket.ts (one shared socket), timeControl.svelte.ts (last-picked control, in
-                localStorage), queue.svelte.ts (quick-match store: join/leave,
+                localStorage), liveGame.svelte.ts (`game:live` → the
+                "Back to your game" bar in App.svelte), queue.svelte.ts (quick-match store: join/leave,
                 re-joins after reconnect, router.go('/game/:id') on queue:matched), room.svelte.ts (state store; rejoins on reconnect;
                 triggers sounds), timeSync.ts (5 pings, keep the lowest-round-trip sample, estimate
                 server-clock offset), session.ts (token in localStorage, read once per page load),
@@ -167,6 +168,11 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
   anyone else has joined; otherwise `LOCKED`) and `queue:join {token, timeControl?}` (default
   `standard`). The Snapshot carries `timeControl` (an id; clients look it up in `TIME_CONTROLS`).
   Room option `initialClockMs` (default `null`) overrides the start clock, for tests only.
+- **One live game per player:** `room:create {timeControl?, token?}` is refused with `IN_GAME`
+  (+ `roomId`) while that token holds a seat in a countdown/running game, like `queue:join`; the
+  client shows "Back to your game". `game:live {token}` → `{roomId | null}` names that game: the
+  client (`lib/liveGame.svelte.ts`) asks on connect, on every page change and every 5 s while
+  away, and shows a "Back to your game" bar under the header on any other page.
 - **Quick match:** `queue:join {token, timeControl?}` / `queue:leave {}`; players are paired only
   within the same time control. The server sends `queue:status {queued, waiting}` (that control's
   count) to queued sockets and `queue:matched {roomId}` to both
@@ -191,7 +197,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (206 tests)
+pnpm test           # Vitest projects: shared + server (208 tests)
 pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)

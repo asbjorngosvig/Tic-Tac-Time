@@ -17,11 +17,14 @@
   let password = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
+  /** Sent to log in because the name they wanted is an account (they did pick a name). */
+  let triedName = $state(false);
 
   $effect(() => {
     if (!el) return;
     if (open && !el.open) {
-      mode = player.helloError === 'NAME_REGISTERED' ? 'login' : player.dialogMode;
+      triedName = player.helloError === 'NAME_REGISTERED';
+      mode = triedName ? 'login' : player.dialogMode;
       name = player.dialogOpen && player.session ? '' : player.wanted;
       password = '';
       error = player.helloError && !player.session ? errorText(player.helloError) : null;
@@ -66,6 +69,7 @@
     }
     if (res.error === 'NAME_REGISTERED') {
       mode = 'login';
+      triedName = true;
       error = `${name.trim()} is a registered account. Enter its password to log in, or pick another name.`;
       return;
     }
@@ -151,7 +155,7 @@
         </button>
       {:else}
         <button class="btn link" type="button" onclick={() => switchMode('pick')}>
-          Pick a different name
+          {player.session || triedName ? 'Pick a different name' : 'Play as a guest'}
         </button>
       {/if}
     </div>

@@ -239,6 +239,43 @@ describe('quick match', () => {
     expect(await x.emit('queue:join', { token: x.token })).toEqual({ ok: true });
   });
 
+  it('refuses room:create while the token is seated in a live game, and game:live names it', async () => {
+    const { roomId, x } = await h.startGame();
+    expect(await x.emit('game:live', { token: x.token })).toEqual({ ok: true, roomId });
+    // A new room would have forfeited this game: the refusal names it, like queue:join's.
+    expect(await x.emit('room:create', { token: x.token })).toEqual({
+      ok: false,
+      error: 'IN_GAME',
+      roomId,
+    });
+    const otherTab = await h.rawSocket();
+    expect(await otherTab.emitWithAck('room:create', { token: x.token })).toEqual({
+      ok: false,
+      error: 'IN_GAME',
+      roomId,
+    });
+    // Someone else (or no token at all) can still create.
+    expect(await otherTab.emitWithAck('room:create', { token: randomUUID() })).toMatchObject({
+      ok: true,
+    });
+    expect(await otherTab.emitWithAck('room:create', {})).toMatchObject({ ok: true });
+
+    await x.emit('game:resign', {});
+    await x.waitFor((s) => s.phase === 'ended');
+    expect(await x.emit('game:live', { token: x.token })).toEqual({ ok: true, roomId: null });
+    expect(await x.emit('room:create', { token: x.token })).toMatchObject({ ok: true });
+  });
+
+  it('lets a player waiting alone in a room create another one', async () => {
+    const a = await h.rawSocket();
+    const token = randomUUID();
+    const first = await a.emitWithAck('room:create', { token });
+    if (!first.ok) throw new Error(first.error);
+    await a.emitWithAck('room:join', { roomId: first.roomId, token });
+    expect(await a.emitWithAck('game:live', { token })).toEqual({ ok: true, roomId: null });
+    expect(await a.emitWithAck('room:create', { token })).toMatchObject({ ok: true });
+  });
+
   it('rejects malformed payloads', async () => {
     const s = await h.rawSocket();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

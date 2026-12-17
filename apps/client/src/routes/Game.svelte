@@ -7,7 +7,6 @@
     incrementForMove,
     other,
     timeControlLabel,
-    type ErrorCode,
     type Mark,
     type Snapshot,
   } from '@ttt/shared';
@@ -20,7 +19,7 @@
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import { player } from '../lib/account.svelte';
   import { queue } from '../lib/queue.svelte';
-  import { CREATE_ERROR_TEXT, createRoom, room } from '../lib/room.svelte';
+  import { CREATE_ERROR_TEXT, CreateRoomError, createRoom, room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
   import { timeControlPref } from '../lib/timeControl.svelte';
 
@@ -55,7 +54,8 @@
   function labelFor(mark: Mark): string {
     const name = s?.players[mark].profile?.name;
     if (name) return name;
-    if (me === null) return `Player ${mark}`;
+    if (me === null)
+      return s?.phase === 'waiting' && !s.players[mark].joined ? 'Open seat' : `Player ${mark}`;
     return mark === me ? 'You' : 'Opponent';
   }
 
@@ -80,8 +80,13 @@
       timeControlPref.value = timeControl;
       router.go(`/game/${await createRoom(timeControl)}`);
     } catch (err) {
-      const code = (err instanceof Error ? err.message : '') as ErrorCode;
-      room.flash(CREATE_ERROR_TEXT[code] ?? "Couldn't create a game. Try again.");
+      // Seated in another live game: go back to it rather than forfeit it.
+      if (err instanceof CreateRoomError && err.inGame) {
+        router.go(`/game/${err.inGame}`);
+        return;
+      }
+      const code = err instanceof CreateRoomError ? err.code : null;
+      room.flash((code && CREATE_ERROR_TEXT[code]) ?? "Couldn't create a game. Try again.");
     } finally {
       creating = false;
     }
@@ -115,11 +120,19 @@
     void room.resign();
   }
 
+  /** In a waiting room, the name of the player already there (for visitors with the link). */
+  const host = $derived.by(() => {
+    if (!s || s.phase !== 'waiting') return null;
+    const seated = (['X', 'O'] as const).filter((m) => s.players[m].joined);
+    return seated.length === 1 ? (s.players[seated[0]!].profile?.name ?? null) : null;
+  });
+
   const statusText = $derived.by(() => {
     if (!s) return '';
     switch (s.phase) {
       case 'waiting':
-        return me ? 'Waiting for an opponent' : 'Waiting for players';
+        if (me) return 'Waiting for an opponent';
+        return host ? `${host} is waiting for an opponent` : 'Waiting for players';
       case 'countdown':
         return me ? `Get ready — you play ${me}` : 'Game starting';
       case 'playing':
@@ -149,8 +162,11 @@
 {:else if room.error}
   <div class="message">
     <p class="kicker">Room {roomId}</p>
-    <h1 class="page-title">Game not found</h1>
+    <h1 class="page-title">Game unavailable</h1>
     <p>{room.error}</p>
+    {#if room.errorCode === 'ROOM_NOT_FOUND'}
+      <p class="sub">It may have ended a while ago, or the server restarted.</p>
+    {/if}
     <button class="btn primary" onclick={() => router.go('/')}>Back to start</button>
   </div>
 {:else if !s}
@@ -176,7 +192,9 @@
         {#if myTurn}<PixelArrow class="blink" />{/if}
         <span>{statusText}</span>
         {#if room.seatFree}
-          <button class="btn primary sit" onclick={() => void player.requireName()}>Play</button>
+          <button class="btn primary sit" onclick={() => void player.requireName()}
+            >{host ? `Play ${host}` : 'Play'}</button
+          >
         {:else if room.role === 'spectator'}<span class="chip tag">Spectating</span>{/if}
       </div>
 
@@ -193,6 +211,7 @@
           moveKey={room.moveKey}
           winLine={s.result?.line ?? null}
           onMove={(cell) => void room.move(cell)}
+          keepFocus={me !== null}
         />
         {#if s.phase === 'countdown' && s.countdownEndsAt}
           <Countdown endsAt={s.countdownEndsAt} />
@@ -546,6 +565,14 @@
 
   .message p:not(.kicker) {
     margin: 0 0 1.75rem;
+  }
+
+  .message p:has(+ .sub) {
+    margin-bottom: 0.4rem;
+  }
+
+  .message .sub {
+    color: var(--muted);
   }
 
   .message .actions {

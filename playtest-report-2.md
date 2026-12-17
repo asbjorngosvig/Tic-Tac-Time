@@ -12,7 +12,7 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
 
 ## Bugs
 
-1. **"Create a game" while seated in a live game silently forfeits that game**: medium.
+1. **[Fixed]** **"Create a game" while seated in a live game silently forfeits that game**: medium.
    Steps: Alice and Bobby start a link game, and Alice moves. Bobby clicks the header logo (no
    warning), then **Create a game** on the front page. What happened: Bobby gets a new waiting
    room straight away. In the first game Alice sees "Bobby · Away · forfeits in 30s", and Bobby
@@ -20,13 +20,13 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
    match (`IN_GAME` plus "Back to your game"), or at least a confirm saying "You're in a game
    against Alice: leave it?". `room:create` doesn't check whether the token holds a live seat,
    but `queue:join` does.
-2. **Leaving a live game through in-app links gives no warning and no way back**: medium.
+2. **[Fixed]** **Leaving a live game through in-app links gives no warning and no way back**: medium.
    Steps: during a game, click the "Tic Tac Time" header logo. What happened: the front page shows nothing about the running game. The
    socket stays connected, so the opponent doesn't even see "Away", but the leaver's clock keeps
    running. With real clocks (5–30 s) that's a loss on time within seconds. Expected: a confirm
    before leaving, or a "You're playing Alice: back to game" bar on every page while seated.
    (The header **Rules** link and "Full rules" open in a new tab, which is good.)
-3. **Keyboard focus is lost after every move**: medium (accessibility). Steps: Tab to a square,
+3. **[Fixed]** **Keyboard focus is lost after every move**: medium (accessibility). Steps: Tab to a square,
    then press Enter. What happened: the piece is placed, the square becomes disabled and
    `document.activeElement` becomes `<body>`. On your next turn you have to Tab from the top of the
    page again (5+ presses per move, under a running clock). Expected: focus stays on the board
@@ -36,32 +36,32 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
 
 ## Confusing UX
 
-4. **A server restart mid-game shows "GAME NOT FOUND: does not exist or has expired"**: medium
+4. **[Fixed]** **A server restart mid-game shows "GAME NOT FOUND: does not exist or has expired"**: medium
    for production. Steps: restart the server (any deploy does this) while a game runs. What
    happened: after reconnecting, both players get the generic not-found page. Expected: wording
    that says the server restarted and the game was lost ("The server restarted, sorry: this game
    was lost"), or a heads-up before deploys. Known limitation (rooms are in memory), but the
    message blames the user's link.
-5. **"Waiting for players" shown to a visitor while one player is already waiting**: low.
+5. **[Fixed]** **"Waiting for players" shown to a visitor while one player is already waiting**: low.
    Steps: open someone's invite link without a name and close the name dialog. What happened: the
    status line says "WAITING FOR PLAYERS" next to a Play button, and the empty seat is labelled
    "PLAYER O". Expected: "Alice is waiting for an opponent" plus a "Play Alice" button, which tells
    the invited friend exactly what to do.
-6. **Loser's own result line uses their own name**: low. Timeout as Bobby: "YOU LOSE · Bobby ran
+6. **[Fixed]** **Loser's own result line uses their own name**: low. Timeout as Bobby: "YOU LOSE · Bobby ran
    out of time." The same applies to "Alice resigned." when you are Alice. Expected: "You ran out
    of time." / "You resigned." for yourself; names only for the opponent and for spectators (round
    1 #6 fixed the X/O part; this is the leftover).
-7. **The login dialog offers "Pick a different name" to someone who never picked one**: low.
+7. **[Fixed]** **The login dialog offers "Pick a different name" to someone who never picked one**: low.
    Steps: a fresh visitor clicks the header **Log in** chip. The dialog ("WELCOME BACK · LOG IN")
    has "Pick a different name" as the way out. Expected: "Play as a guest" or "Choose a name
    instead".
-8. **Rematch request says "Your opponent wants a rematch"**: low. Names are used everywhere else
+8. **[Fixed]** **Rematch request says "Your opponent wants a rematch"**: low. Names are used everywhere else
    now; "Alice wants a rematch. Colours swap." would match.
 9. **Create account: a password mismatch highlights the wrong field**: low. Steps: /profile, type
    two different passwords, then Create account. What happened: the first field gets the red border.
    The error "The two passwords don't match." appears below the long no-recovery warning box,
    far from the fields. Expected: mark the second field and put the error right under it.
-10. **The guest /profile page is text-heavy**: low (taste; the owner dislikes long text). Above the
+10. **[Fixed]** **The guest /profile page is text-heavy**: low (taste; the owner dislikes long text). Above the
     form: "You're playing as a guest: your name is only yours while you're online. Create an
     account to keep it for good: quick matches between two players with accounts are rated, and
     your wins, losses and rating are saved for each time control." The form then repeats the
@@ -73,7 +73,7 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
 
 ## Visual / layout
 
-12. **Phone header: "LOG IN" wraps to two lines** (375×812, no name yet): low. The chip renders as
+12. **[Fixed]** **Phone header: "LOG IN" wraps to two lines** (375×812, no name yet): low. The chip renders as
     "LOG / IN" between Rules and Sound on, and "SOUND ON" sits close to the right edge.
 13. **"ROOM HKK6NYEB" on the not-found page is shown upper-case**, but room ids are case-sensitive
     (`hKK6nYeb`). Someone reading the id out would give the wrong one: low.

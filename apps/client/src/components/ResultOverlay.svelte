@@ -42,7 +42,8 @@
 
   const isPlayer = $derived(role === 'p1' || role === 'p2');
   const won = $derived(myMark !== null && result.winner === myMark);
-  const who = (m: Mark): string => names[m] ?? m;
+  /** "You" for the viewer's own side; the name (or mark) for anyone else. */
+  const who = (m: Mark): string => (m === myMark ? 'You' : (names[m] ?? m));
   const title = $derived(
     myMark === null ? `${who(result.winner)} wins` : won ? 'You win' : 'You lose',
   );
@@ -59,6 +60,8 @@
         return `${loser} left the game.`;
     }
   });
+  // The opponent, by name where they picked one.
+  const them = $derived(myMark ? (names[myMark === 'X' ? 'O' : 'X'] ?? 'Your opponent') : null);
   const iAsked = $derived(isPlayer && rematch[role as Seat]);
   const theyAsked = $derived(isPlayer && rematch[role === 'p1' ? 'p2' : 'p1']);
 
@@ -109,9 +112,9 @@
       ><PixelArrow /><span>Find a new opponent</span></a
     >
     {#if isPlayer && theyAsked && !iAsked}
-      <p class="hint">Your opponent wants a rematch. Colours swap.</p>
+      <p class="hint">{them} wants a rematch. Colours swap.</p>
     {:else if isPlayer && !opponentConnected}
-      <p class="hint">Your opponent has left.</p>
+      <p class="hint">{them} has left.</p>
     {/if}
   </div>
 </div>

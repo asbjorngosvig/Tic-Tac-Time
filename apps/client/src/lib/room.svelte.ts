@@ -7,7 +7,7 @@ import { play } from './sound';
 import { syncClock } from './timeSync';
 
 const ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
-  ROOM_NOT_FOUND: 'This game does not exist or has expired.',
+  ROOM_NOT_FOUND: 'This game is no longer available.',
   NOT_YOUR_TURN: 'Not your turn.',
   LOCKED: 'Your opponent is here: the time control is locked.',
   OCCUPIED: 'That square is taken.',
@@ -161,10 +161,23 @@ export const room = new RoomStore();
 export const CREATE_ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
   RATE_LIMITED: "You've made a lot of games in a short time. Wait a minute and try again.",
   SERVER_BUSY: 'The server is full right now. Try again in a few minutes.',
+  IN_GAME: "You're still in a game that's in progress. Finish or resign it first.",
 };
 
+/** A refused `room:create`; `inGame` is the live game this browser is still seated in. */
+export class CreateRoomError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    readonly inGame: string | null = null,
+  ) {
+    super(code);
+  }
+}
+
 export async function createRoom(timeControl: TimeControlId): Promise<string> {
-  const res = await socket.timeout(5000).emitWithAck('room:create', { timeControl });
-  if (!res.ok) throw new Error(res.error);
+  const res = await socket
+    .timeout(5000)
+    .emitWithAck('room:create', { timeControl, token: getSessionToken() });
+  if (!res.ok) throw new CreateRoomError(res.error, 'roomId' in res ? res.roomId : null);
   return res.roomId;
 }

@@ -10,19 +10,28 @@
     moveKey: number;
     winLine: number[] | null;
     onMove: (cell: number) => void;
+    /**
+     * The viewer is seated: squares stay focusable when they can't be played (aria-disabled), so
+     * keyboard focus stays on the board after a move instead of dropping to the page.
+     */
+    keepFocus?: boolean;
   }
 
-  let { board, playable, lastMove, moveKey, winLine, onMove }: Props = $props();
+  let { board, playable, lastMove, moveKey, winLine, onMove, keepFocus = false }: Props = $props();
 </script>
 
 <div class="board" class:interactive={playable !== null} role="grid" aria-label="Board">
   {#each board as cell, i (i)}
     {@const winning = winLine?.includes(i) ?? false}
+    {@const off = playable === null || cell !== null}
     <button
       class="cell"
       class:winning
-      disabled={playable === null || cell !== null}
-      onclick={() => onMove(i)}
+      disabled={off && !keepFocus}
+      aria-disabled={off && keepFocus ? 'true' : undefined}
+      onclick={() => {
+        if (!off) onMove(i);
+      }}
       aria-label={cell ? `Square ${i + 1}: ${cell}` : `Square ${i + 1}: empty`}
     >
       {#if cell}
@@ -67,11 +76,11 @@
     transition: background 100ms;
   }
 
-  .interactive .cell:not(:disabled) {
+  .interactive .cell:not(:disabled, [aria-disabled='true']) {
     cursor: pointer;
   }
 
-  .interactive .cell:not(:disabled):hover {
+  .interactive .cell:not(:disabled, [aria-disabled='true']):hover {
     background: var(--cell-hover);
   }
 

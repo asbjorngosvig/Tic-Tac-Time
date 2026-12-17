@@ -7,6 +7,7 @@ import {
   pingSchema,
   setTimeControlSchema,
   queueJoinSchema,
+  tokenOnlySchema,
   type Ack,
   type ClientToServerEvents,
   type Role,
@@ -125,7 +126,10 @@ export function attachSocketHandlers(
 
     socket.on(
       'room:create',
-      handler(createRoomSchema, ({ timeControl }) => {
+      handler(createRoomSchema, ({ timeControl, token }) => {
+        // One live game per player, like `queue:join`: a new room would forfeit the old game.
+        const live = token ? rooms.liveRoomOf(token) : undefined;
+        if (live) return { ok: false as const, error: 'IN_GAME' as const, roomId: live.id };
         if (!limits.roomCreate.take(ip)) {
           return { ok: false as const, error: 'RATE_LIMITED' as const };
         }
@@ -209,6 +213,14 @@ export function attachSocketHandlers(
         leaveQueue();
         return { ok: true as const };
       }),
+    );
+
+    socket.on(
+      'game:live',
+      handler(tokenOnlySchema, ({ token }) => ({
+        ok: true as const,
+        roomId: rooms.liveRoomOf(token)?.id ?? null,
+      })),
     );
 
     attachAccountHandlers(socket, players, ip);

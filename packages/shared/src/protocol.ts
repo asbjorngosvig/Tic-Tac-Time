@@ -15,7 +15,13 @@ export const tokenSchema = z.string().min(16).max(128);
 
 export const timeControlIdSchema = z.enum(TIME_CONTROL_IDS);
 
-export const createRoomSchema = z.object({ timeControl: timeControlIdSchema.optional() }).strict();
+export const createRoomSchema = z
+  .object({
+    timeControl: timeControlIdSchema.optional(),
+    /** The creator's session token: refused with `IN_GAME` while it holds a seat in a live game. */
+    token: tokenSchema.optional(),
+  })
+  .strict();
 export const joinRoomSchema = z
   .object({
     roomId: roomIdSchema,
@@ -214,7 +220,7 @@ export type ErrorCode =
   | 'NOT_ENDED'
   /** `room:timeControl` after the opponent joined, or from anyone but the creator. */
   | 'LOCKED'
-  /** `queue:join` while holding a seat in a countdown or running game. */
+  /** `queue:join` / `room:create` while holding a seat in a countdown or running game. */
   | 'IN_GAME'
   /** Name breaks the length or character rules (`NICKNAME_RE`). */
   | 'NICKNAME_INVALID'
@@ -245,7 +251,11 @@ export type ErrorCode =
 
 export type Ack<T = object> = ({ ok: true } & T) | { ok: false; error: ErrorCode };
 
-export type CreateRoomAck = Ack<{ roomId: string }>;
+/** `room:create`: an `IN_GAME` refusal names the live game the token is seated in. */
+export type CreateRoomAck =
+  Ack<{ roomId: string }> | { ok: false; error: 'IN_GAME'; roomId: string };
+/** `game:live`: the countdown/running game the token holds a seat in, if any. */
+export type LiveGameAck = Ack<{ roomId: string | null }>;
 export type JoinRoomAck = Ack<{ role: Role; snapshot: Snapshot }>;
 /** Quick-match queue state for one socket. `waiting` counts distinct players searching. */
 export interface QueueStatus {
@@ -274,6 +284,8 @@ export interface ClientToServerEvents {
   'time:ping': (payload: PingPayload, ack: (res: PingAck) => void) => void;
   'queue:join': (payload: QueueJoinPayload, ack: (res: QueueJoinAck) => void) => void;
   'queue:leave': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
+  /** Which live game (countdown or playing) this token is seated in, for a "Back to your game" link. */
+  'game:live': (payload: TokenOnlyPayload, ack: (res: LiveGameAck) => void) => void;
   /** On every connect: who this token is, re-taking the remembered name if free. */
   'session:hello': (payload: SessionHelloPayload, ack: (res: HelloAck) => void) => void;
   'name:set': (payload: NameSetPayload, ack: (res: SessionAck) => void) => void;

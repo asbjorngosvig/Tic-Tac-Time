@@ -4,6 +4,8 @@
   import { room } from './lib/room.svelte';
   import { isMuted, setMuted } from './lib/sound';
   import { player } from './lib/account.svelte';
+  import { liveGame } from './lib/liveGame.svelte';
+  import PixelArrow from './components/PixelArrow.svelte';
   import Piece from './components/Piece.svelte';
   import NameDialog from './components/NameDialog.svelte';
   import Landing from './routes/Landing.svelte';
@@ -81,6 +83,14 @@
   </div>
 </header>
 
+{#if liveGame.away}
+  <!-- Seated in a running game elsewhere: its clock may be ticking. -->
+  <a class="live-bar" href="/game/{liveGame.roomId}" onclick={router.link}>
+    <span class="blink" aria-hidden="true">●</span>
+    <span class="go">Back to your game <PixelArrow /></span>
+  </a>
+{/if}
+
 <NameDialog />
 
 <main>
@@ -131,9 +141,42 @@
     text-decoration: none;
   }
 
-  /* 44px tap targets for the header controls. */
+  /* 44px tap targets for the header controls; never wrap ("Log in" on a phone). */
   .right .chip {
     min-height: 44px;
+    white-space: nowrap;
+  }
+
+  .live-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem 0.9rem;
+    min-height: 44px;
+    padding: 0.4rem var(--gutter);
+    background: var(--a-amber);
+    color: var(--a-outline);
+    border-bottom: 3px solid var(--a-outline);
+    font-family: var(--font-pixel);
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    text-decoration: none;
+  }
+
+  .live-bar .go {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .live-bar:hover .go,
+  .live-bar:focus-visible .go {
+    text-decoration-thickness: 3px;
   }
 
   .glyphs {
@@ -215,6 +258,18 @@
   @media (max-width: 479px) {
     .word {
       display: none;
+    }
+
+    header {
+      gap: 0.5rem;
+    }
+
+    .right {
+      gap: 0.4rem;
+    }
+
+    .right .chip {
+      padding-inline: 0.5rem;
     }
   }
 </style>
