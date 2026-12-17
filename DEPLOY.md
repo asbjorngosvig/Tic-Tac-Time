@@ -239,9 +239,9 @@ the service's shell.
 cp ~/ttt-backups/ttt-2026-12-17T04-00-00Z.sqlite ~/ttt-data/ttt.sqlite
 rm -f ~/ttt-data/ttt.sqlite-wal ~/ttt-data/ttt.sqlite-shm
 
-# Docker
+# Docker (--user 1000:1000 is the image's `node` user, so the file isn't left owned by root)
 docker stop ttt
-docker run --rm -v ttt-data:/data alpine sh -c \
+docker run --rm --user 1000:1000 -v ttt-data:/data alpine sh -c \
   'cp /data/backups/ttt-2026-12-17T04-00-00Z.sqlite /data/ttt.sqlite && rm -f /data/ttt.sqlite-wal /data/ttt.sqlite-shm'
 docker start ttt
 ```

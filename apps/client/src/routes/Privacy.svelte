@@ -14,15 +14,28 @@
     <ul>
       <li>
         <strong>Accounts</strong> (names with a password): the name, the password as a salted hash (never
-        the password itself), your ratings and your rated games (opponent, result, ratings, time). Kept
-        on our server until the account is deleted.
+        the password itself), when the account was created, your ratings and your rated games (opponent,
+        result, ratings, time). Kept on our server until the account is deleted.
       </li>
       <li>
         <strong>Names without a password</strong> and games in progress: in the server's memory only.
         A name is gone 5 minutes after you leave.
       </li>
       <li>
-        <strong>Logins</strong>: only a hash of your browser's login token.
+        <strong>Logins</strong>: only a hash of your browser's login token, and when you logged in.
+      </li>
+      <li>
+        <strong>Public</strong>: registered names, ratings and rated game results (with opponents'
+        names) are shown to anyone on profiles and the leaderboard.
+      </li>
+      <li>
+        <strong>IP addresses</strong>: every connection shows yours to our server and to the host's
+        proxy and access logs. It's used to run the game and limit abuse; how long the host keeps
+        logs depends on the host.
+      </li>
+      <li>
+        <strong>Backups</strong>: daily, kept for 14 days, so a deleted account can stay in a backup
+        for up to 14 days.
       </li>
     </ul>
     <p>We use it only to run games and keep your name and rating.</p>
