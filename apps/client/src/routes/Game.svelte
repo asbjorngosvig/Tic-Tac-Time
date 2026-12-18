@@ -630,11 +630,12 @@
     gap: 1.25rem;
   }
 
-  /* Top of the board, so it's on screen on arrival (e.g. "You're still in this game"). */
+  /* Just below the board: never over a square (no piece hidden) or the status line
+     (e.g. "You're still in this game"). */
   .notice {
     position: absolute;
-    left: 12px;
-    top: 12px;
+    left: 0;
+    top: calc(100% + 10px);
     z-index: 4;
     padding: 0.45rem 0.7rem;
     font-family: var(--font-pixel);
