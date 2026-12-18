@@ -138,6 +138,10 @@ export async function createHarness(
     const snapshots: Snapshot[] = [];
     const waiters: { pred: (s: Snapshot) => boolean; resolve: (s: Snapshot) => void }[] = [];
     const push = (s: Snapshot): void => {
+      // Like the client: drop a snapshot older than one already seen (an ack can lose the race
+      // with a broadcast).
+      const latest = snapshots[snapshots.length - 1];
+      if (latest && latest.roomId === s.roomId && s.seq < latest.seq) return;
       snapshots.push(s);
       for (const w of [...waiters]) {
         if (w.pred(s)) {

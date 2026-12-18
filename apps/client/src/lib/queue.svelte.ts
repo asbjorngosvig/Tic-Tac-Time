@@ -1,5 +1,5 @@
 import type { TimeControlId } from '@ttt/shared';
-import { room } from './room.svelte';
+import { backToLiveGame, room } from './room.svelte';
 import { router } from './router.svelte';
 import { getSessionToken } from './session';
 import { socket } from './socket';
@@ -34,8 +34,6 @@ class QueueStore {
   /** Local time the search started, for the elapsed counter. */
   startedAt = $state<number | null>(null);
   error = $state<string | null>(null);
-  /** The live game we're still seated in, after an `IN_GAME` refusal. */
-  inGameRoom = $state<string | null>(null);
   /** Shown on the search screen after a matched opponent failed to turn up. */
   notice = $state<string | null>(null);
   /**
@@ -65,6 +63,12 @@ class QueueStore {
       if (!this.searching) return;
       if (s.queued) this.waiting = s.waiting;
       else void this.send(); // the server dropped us while we still want a match
+    });
+    // Logged out from another browser: stop searching (the name dialog asks to log in).
+    socket.on('session:ended', () => {
+      if (!this.searching) return;
+      this.leave();
+      if (router.page === 'queue') router.go('/');
     });
     socket.on('queue:noshow', ({ roomId }) => {
       if (router.gameId !== roomId) return;
@@ -100,8 +104,7 @@ class QueueStore {
     if (this.searching) return;
     this.searching = true;
     this.waiting = null;
-    this.error = null;
-    this.inGameRoom = null; // `notice` survives: it explains why we're searching again
+    this.error = null; // `notice` survives: it explains why we're searching again
     this.startedAt = Date.now();
     if (socket.connected) void this.send();
   }
@@ -126,10 +129,11 @@ class QueueStore {
     });
     if (!res.ok && this.searching) {
       this.reset();
-      this.inGameRoom = 'roomId' in res ? res.roomId : null;
+      // Seated in a live game: go back to it (a match would forfeit it).
+      if ('roomId' in res && res.roomId) return backToLiveGame(res.roomId);
       this.error =
         res.error === 'IN_GAME'
-          ? "You're still seated in a game that's in progress. Finish or resign it first."
+          ? "You're still in a game that's in progress. Finish or resign it first."
           : res.error === 'RATE_LIMITED'
             ? 'Too many searches in a short time. Wait a minute and try again.'
             : 'Could not join the queue.';

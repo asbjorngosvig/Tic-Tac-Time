@@ -70,6 +70,8 @@ class PlayerStore {
   dialogMode = $state<'pick' | 'login'>('pick');
   /** Name the dialog should start with. */
   wanted = $state(storedName() ?? '');
+  /** One line for the dialog to show once (e.g. why this browser was logged out). */
+  notice = $state<string | null>(null);
 
   /** Waiters from `requireName`, answered when the dialog closes. */
   private waiting: ((named: boolean) => void)[] = [];
@@ -105,6 +107,14 @@ class PlayerStore {
   }
 
   constructor() {
+    // The account's password was changed in another browser: this one is logged out.
+    socket.on('session:ended', () => {
+      if (this.session) this.wanted = this.session.name;
+      this.session = null;
+      this.helloError = null;
+      this.notice = 'You were logged out: the password was changed.';
+      this.openDialog('login');
+    });
     socket.on('connect', () => void this.hello());
     if (socket.connected) void this.hello();
   }

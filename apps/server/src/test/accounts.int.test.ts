@@ -261,6 +261,32 @@ describe('changing the password', () => {
     expect(await login('new password')).toMatchObject({ ok: true });
   });
 
+  it('tells the logged-out browsers and shows their seats without the account', async () => {
+    const a = await h.account('Alice', 'old password');
+    const other = await h.browser();
+    await other.emit('account:login', {
+      token: other.token,
+      name: 'Alice',
+      password: 'old password',
+    });
+    const ended = new Promise((resolve) => other.socket.once('session:ended', resolve));
+    let mineEnded = false;
+    a.socket.once('session:ended', () => (mineEnded = true));
+    // The other browser is seated in a game, shown as Alice.
+    const roomId = await h.createRoom();
+    const seated = await h.connect(roomId, other.token);
+    await seated.waitFor((s) => s.players.X.profile?.name === 'Alice', 'profile');
+
+    await a.emit('account:changePassword', {
+      token: a.token,
+      oldPassword: 'old password',
+      newPassword: 'new password',
+    });
+    expect(await ended).toEqual({ reason: 'passwordChanged' });
+    await seated.waitFor((s) => s.players.X.profile === null, 'profile cleared');
+    expect(mineEnded).toBe(false);
+  });
+
   it('is only for registered names', async () => {
     const a = await h.named('Alice');
     expect(

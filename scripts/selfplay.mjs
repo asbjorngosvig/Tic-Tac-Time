@@ -126,7 +126,7 @@ const KEYS = {
   snapshot: [
     'roomId', 'seq', 'timeControl', 'serverNow', 'phase', 'countdownEndsAt', 'players', 'board',
     'toMove', 'turnStartedAt', 'lastMove', 'result', 'rematch', 'gameNumber', 'forfeitMs',
-    'matched', 'rated', 'ratingChange',
+    'matched', 'rated', 'ratingVoid', 'ratingChange',
   ], // prettier-ignore
   player: [
     'seat', 'joined', 'connected', 'disconnectedAt', 'remainingMs', 'movesMade', 'pieceCount',

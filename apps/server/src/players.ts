@@ -86,6 +86,8 @@ export class PlayerService {
 
   /** Called when a token's name or login changes, so rooms can show the new name. */
   onSessionChanged: (token: string) => void = () => {};
+  /** Called with the token hashes another browser's password change logged out. */
+  onLoggedOut: (tokenHashes: string[]) => void = () => {};
 
   private accountOf(token: string): Promise<AccountRow | null> {
     return this.store.accountByTokenHash(sha256(token));
@@ -243,7 +245,8 @@ export class PlayerService {
     this.loginSucceeded(nameKey, caller.ip);
     if (newPassword.length < PASSWORD_MIN) return { ok: false, error: 'PASSWORD_TOO_SHORT' };
     await this.store.setPassword(a.id, await this.hasher.hash(newPassword));
-    await this.store.unlinkOtherTokens(a.id, sha256(token));
+    const out = await this.store.unlinkOtherTokens(a.id, sha256(token));
+    if (out.length > 0) this.onLoggedOut(out);
     return { ok: true };
   }
 

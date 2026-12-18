@@ -43,7 +43,7 @@ packages/shared/src/
                 leaderboard schemas), Snapshot/PlayerView types, account views, ErrorCode,
                 typed ClientToServerEvents / ServerToClientEvents
   elo.ts        basic Elo: ELO_START 500, ELO_K 32, ELO_FLOOR 100, expectedScore, eloUpdate,
-                rateGame(winner, loser) → whole-number ratings
+                rateGame(winner, loser) → whole-number ratings, countsForRating(movesMade)
   account.ts    name rules (NICKNAME_RE, nicknameProblem: length/chars/reserved+blocklist,
                 nicknameKey = lowercase, foldNickname; nicknameProblem(name, extraBlocked) also
                 checks the DB blocklist on the server), PASSWORD_MIN 8 / PASSWORD_MAX,
@@ -158,7 +158,10 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
   A client without a name joins with `watch: true` (never takes a free seat) and is asked for a
   name; reading pages and watching need none.
   Joining again with the same token reclaims the seat. A disconnected player's clock keeps
-  running, and they forfeit after 30 s (`abandon`).
+  running, and they forfeit after 30 s (`abandon`) only while **no socket with their token is
+  connected to the server at all** (socket.ts tracks tokens per socket from any event's
+  `token`; `Room.isOnline`/`setOnline`). Browsing other pages or watching another game isn't
+  away: the opponent sees "Away" without a countdown (`disconnectedAt` null).
 - **Colours:** X is random in game 1 (`pickFirstX` room option) and swaps on every rematch. Both
   players must request a rematch.
 - **Cleanup:** a room is deleted 60 s after both players have left (when not mid-game), or after
@@ -170,9 +173,15 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
   Room option `initialClockMs` (default `null`) overrides the start clock, for tests only.
 - **One live game per player:** `room:create {timeControl?, token?}` is refused with `IN_GAME`
   (+ `roomId`) while that token holds a seat in a countdown/running game, like `queue:join`; the
-  client shows "Back to your game". `game:live {token}` → `{roomId | null}` names that game: the
-  client (`lib/liveGame.svelte.ts`) asks on connect, on every page change and every 5 s while
-  away, and shows a "Back to your game" bar under the header on any other page.
+  client then goes to that game with a flash "You're still in this game" (`backToLiveGame` in
+  room.svelte.ts; no second "Back to your game" link on the page). `game:live {token}` →
+  `{roomId | null}` names that game: the client (`lib/liveGame.svelte.ts`) asks on connect, on
+  every page change and every 5 s while away, and shows a "Back to your game" bar under the
+  header on any other page. If that game ends while you're elsewhere, the bar becomes
+  "Game over · See result" (dismissable) until you open the game.
+- **Screen readers:** Game.svelte has a polite live region (game start, the opponent's move as
+  "square N", whose turn); the result card's heading takes focus when a game ends. Placements
+  only: never announce which piece is oldest or about to vanish.
 - **Quick match:** `queue:join {token, timeControl?}` / `queue:leave {}`; players are paired only
   within the same time control. The server sends `queue:status {queued, waiting}` (that control's
   count) to queued sockets and `queue:matched {roomId}` to both
@@ -197,7 +206,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (208 tests)
+pnpm test           # Vitest projects: shared + server (213 tests)
 pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
@@ -238,7 +247,9 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
   Each attempt counts BEFORE hashing (a success is taken back with `RateLimiter.undo`), so a
   parallel burst is refused at the limit. `account:logout` unlinks; picking another name
   while logged in also logs out. `account:changePassword` (old + new) logs out every other
-  token. No recovery codes and no reset: a forgotten password means a lost account. The server
+  token; their open sockets (Socket.IO room `tok:<sha256>`) get `session:ended
+{reason:'passwordChanged'}` and the client drops to logged out with one line in the dialog,
+  leaving the queue. No recovery codes and no reset: a forgotten password means a lost account. The server
   stores scrypt hashes with per-account salts and SHA-256 hashes of tokens, never raw values,
   and never logs or returns passwords. Seat profiles refresh when a session changes.
 - **Abuse limits (per IP, `RATE_LIMITED`):** `room:create` 10/min, `name:set` (and a hello that
@@ -258,7 +269,9 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
   included). An opponent without a password → unrated for both. Link games are never rated. The leaderboard
   ranks every registered player with at least one rated game in that control (no provisional
   state). Each rated game is stored with both players'
-  before/after ratings.
+  before/after ratings. A rated game in which a player never moved doesn't count
+  (`countsForRating` in elo.ts, like an aborted game on a chess site): the result stands, no
+  rating changes, the Snapshot has `ratingVoid: true` and the result card says "Not rated".
 - **Storage:** `Store` interface (async, so MySQL can replace it); the SQLite file is at
   `TTT_DB_PATH`, default `~/ttt-data/ttt.sqlite` (outside any deploy folder; Docker uses
   `/data/ttt.sqlite`). Tests use `:memory:`. Still one process.

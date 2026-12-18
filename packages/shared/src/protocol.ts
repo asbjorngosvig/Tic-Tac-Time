@@ -108,7 +108,10 @@ export interface PlayerView {
   /** Someone has claimed this seat. */
   joined: boolean;
   connected: boolean;
-  /** Server time the player dropped, while disconnected during a game (forfeit countdown). */
+  /**
+   * Server time the forfeit countdown started: set only while the player has no connection to
+   * the server at all during a game. Browsing other pages or watching another game isn't away.
+   */
   disconnectedAt: number | null;
   /** Clock value as of `turnStartedAt` for the player to move, otherwise frozen value. */
   remainingMs: number;
@@ -151,6 +154,11 @@ export interface Snapshot {
    * rated.
    */
   rated: boolean;
+  /**
+   * The ended game was rated, but a player never made a move, so no rating changed (see
+   * `countsForRating`). False otherwise.
+   */
+  ratingVoid: boolean;
   /** Rating changes for the ended rated game, once recorded; otherwise null. */
   ratingChange: Record<Mark, RatingChangeView> | null;
 }
@@ -304,6 +312,11 @@ export interface ServerToClientEvents {
   'queue:status': (status: QueueStatus) => void;
   /** A matched room was called off because a player didn't connect in time. */
   'queue:noshow': (payload: { roomId: string }) => void;
+  /**
+   * This browser was logged out from elsewhere (the account's password was changed in another
+   * browser). The client drops to the logged-out state.
+   */
+  'session:ended': (payload: { reason: 'passwordChanged' }) => void;
 }
 
 export const END_REASON_TEXT: Record<EndReason, string> = {

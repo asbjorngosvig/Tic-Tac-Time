@@ -64,7 +64,7 @@
 <section class="page queue">
   <p class="kicker">Quick match</p>
   <h1 class="page-title">
-    {#if queue.error}Search stopped{:else}Finding<br />opponent{/if}
+    {#if queue.error}Search stopped{:else}Finding <br />opponent{/if}
   </h1>
 
   <!-- A chess-clock case reading out the search: how long, and how many others are looking. -->
@@ -96,8 +96,9 @@
             <path d={othersLcd.d} />
           </svg>
           <span class="sr-only">
-            {others === null ? 'unknown' : `${others} other ${others === 1 ? 'player' : 'players'}`}
-            searching {tcName}
+            {others === null
+              ? 'Checking who else is searching'
+              : `${others} other ${others === 1 ? 'player' : 'players'} searching ${tcName}`}
           </span>
         </span>
       </div>
@@ -133,12 +134,7 @@
   </div>
 
   <div class="actions">
-    {#if queue.error && queue.inGameRoom}
-      <a class="btn primary big" href="/game/{queue.inGameRoom}" onclick={router.link}
-        ><PixelArrow /><span>Back to your game</span></a
-      >
-      <button class="btn" onclick={cancel}>Back to start</button>
-    {:else if queue.error}
+    {#if queue.error}
       <button class="btn primary big" onclick={retry}
         ><PixelArrow /><span>Search again</span></button
       >

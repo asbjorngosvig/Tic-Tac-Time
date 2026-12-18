@@ -12,8 +12,8 @@ Real-time, two-player tic-tac-toe with chess clocks and a rolling three-piece li
   (Standard: moves 1–10 → +2 s, 11–30 → +1 s, 31+ → +0 s). See [Time controls](#time-controls).
 - Each player has at most 3 pieces. Placing a 4th removes your oldest piece (which still counts
   as occupied, so you can't place on it). The UI never marks which piece is oldest.
-- You win with three in a row, or when your opponent flags, resigns, or stays disconnected for
-  30 s. There are no draws.
+- You win with three in a row, or when your opponent flags, resigns, or leaves the site for
+  30 s (browsing other pages or watching another game doesn't count). There are no draws.
 
 ## Time controls
 
@@ -134,8 +134,9 @@ the rights to; the chess sites' own sound files are not bundled.
 - **Hidden information.** Snapshots contain cell contents and piece counts only, never the
   placement order, so the oldest piece can't be read from devtools either.
 - **Seats & reconnection.** The client keeps a random session token in localStorage. Re-joining
-  with the same token reclaims the seat. Clocks keep running while a player is away; after 30 s
-  they forfeit.
+  with the same token reclaims the seat. Clocks keep running while a player is away. A player
+  with no socket connected at all (any page) forfeits after 30 s; one still on the site, on
+  another page or watching another game, doesn't (the opponent sees "Away" without a countdown).
 - **Room lifecycle.** `waiting → countdown (3 s) → playing → ended → (rematch) countdown …`. X is
   random in game 1 and swaps on each rematch. A room is deleted 60 s after both players have left
   (outside a running game), or after 10 min with no activity.
@@ -162,13 +163,15 @@ the rights to; the chess sites' own sound files are not bundled.
 - **Log in / log out.** Picking a registered name asks for its password; the right one links this
   browser's token to the account (other browsers stay logged in). Failed passwords are limited to
   5 a minute per name and 20 a minute per IP (`RATE_LIMITED`). Log out unlinks this browser and goes
-  back to picking a name. Changing the password (with the old one) logs out every other browser.
+  back to picking a name. Changing the password (with the old one) logs out every other browser;
+  their open pages get `session:ended` and ask to log in again.
 - **What's rated.** Only quick-match games between two **different** registered, logged-in
   players, including rematches in the matched room (decided when each game starts). If either
   player's name has no password, the game is casual for both
   (the `/play` page says so). Link games are always casual, so ratings can't be farmed with a
   friend. Wins by line, timeout, resignation and abandonment all count; a game that never
-  started doesn't.
+  started doesn't, and neither does one in which a player never made a move (like an aborted
+  game on a chess site: the result stands, no rating changes, the result card says so).
 - **Elo**, a separate rating per time control. Everyone starts at **500**. After each rated game:
   expected score `E = 1 / (1 + 10^((Rb − Ra) / 400))`, new rating `R + K·(S − E)` with `K = 32`,
   `S = 1` for a win and `0` for a loss, rounded to a whole number and never below **100**. Equal
@@ -250,7 +253,7 @@ the client joins that way until the visitor has a name.
     seat: 'p1' | 'p2';
     joined: boolean;
     connected: boolean;
-    disconnectedAt: number | null;   // set while away during a game (forfeit countdown)
+    disconnectedAt: number | null;   // forfeit countdown start: no socket of the token connected
     remainingMs: number;             // as of turnStartedAt for the mover, else frozen
     movesMade: number;
     pieceCount: number;
@@ -266,11 +269,15 @@ the client joins that way until the visitor has a name.
   forfeitMs: number;
   matched: boolean;                  // room came from the quick-match queue
   rated: boolean;                    // this game is rated (fixed at its start; before: will it be)
+  ratingVoid: boolean;               // ended rated game didn't count: a player never moved
   ratingChange: Record<'X' | 'O', { before: number; after: number }> | null; // after a rated game
 }
 ```
 
 Live clock for the mover = `remainingMs − (serverTime − turnStartedAt)`.
+
+`session:ended` → `{ reason: 'passwordChanged' }`, sent to every open socket of a token that
+another browser's `account:changePassword` logged out.
 
 Quick match:
 

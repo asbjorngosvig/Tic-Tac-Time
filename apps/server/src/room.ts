@@ -4,6 +4,7 @@ import {
   abandon,
   applyMove,
   checkTimeout,
+  countsForRating,
   createGame,
   msUntilTimeout,
   other,
@@ -92,6 +93,8 @@ export class Room {
   private profiles: Record<Seat, SeatProfile | null> = { p1: null, p2: null };
   /** Whether the current (or last) game is rated; fixed when it starts. */
   private rated = false;
+  /** The last game was rated but a player never moved, so it didn't count (`countsForRating`). */
+  private ratingVoid = false;
   private gameStartedAt = 0;
   private ratingChange: Record<Mark, RatingChangeView> | null = null;
   /** Kept across rematches; the creator can change it only until the opponent joins. */
@@ -101,6 +104,11 @@ export class Room {
   onChange: () => void = () => {};
   /** Called once each time a game ends (rated or not); the rating service records rated ones. */
   onGameEnded: (game: EndedGame) => void = () => {};
+  /**
+   * Whether `token` has any socket connected to the server (on any page). A seated player who
+   * left this room but is still on the site isn't away: no forfeit countdown.
+   */
+  isOnline: (token: string) => boolean = () => false;
 
   constructor(
     readonly id: string,
@@ -188,12 +196,38 @@ export class Room {
       this.countdownTimer = null;
       this.countdownEndsAt = null;
       this.phase = 'waiting';
-    } else if (this.phase === 'playing') {
-      s.forfeitTimer = this.clock.setTimeout(() => this.forfeit(seat), this.opts.forfeitMs);
-      s.disconnectedAt = this.clock.now();
+    } else if (this.phase === 'playing' && !this.isOnline(s.token)) {
+      this.armForfeit(seat);
     }
     if (!this.anyPlayerConnected()) this.emptySince = this.clock.now();
     this.changed();
+  }
+
+  /**
+   * The token's first socket connected to the server, or its last one closed. Only matters for a
+   * seat with no socket in this room during a game: it starts or stops the forfeit countdown.
+   */
+  setOnline(token: string, online: boolean): void {
+    const seat = this.seatOf(token);
+    const s = seat && this.seats[seat];
+    if (!seat || !s || s.connections > 0) return;
+    if (online && s.forfeitTimer) {
+      this.clock.clearTimeout(s.forfeitTimer);
+      s.forfeitTimer = null;
+      s.disconnectedAt = null;
+      this.changed();
+    } else if (!online && !s.forfeitTimer && this.phase === 'playing') {
+      this.armForfeit(seat);
+      this.changed();
+    }
+  }
+
+  private armForfeit(seat: Seat): void {
+    const s = this.seats[seat];
+    if (!s) return;
+    this.clock.clearTimeout(s.forfeitTimer);
+    s.forfeitTimer = this.clock.setTimeout(() => this.forfeit(seat), this.opts.forfeitMs);
+    s.disconnectedAt = this.clock.now();
   }
 
   /** A countdown or game is in progress. */
@@ -270,6 +304,7 @@ export class Room {
     this.game = createGame(this.clock.now(), this.tc);
     this.gameNumber += 1;
     this.rated = this.wouldBeRated();
+    this.ratingVoid = false;
     this.ratingChange = null;
     this.gameStartedAt = this.clock.now();
     this.phase = 'playing';
@@ -319,6 +354,10 @@ export class Room {
         }
       }
       if (!this.anyPlayerConnected()) this.emptySince = this.clock.now();
+      if (justEnded && this.rated) {
+        const moves = { X: next.players.X.movesMade, O: next.players.O.movesMade };
+        this.ratingVoid = !countsForRating(moves);
+      }
     } else {
       this.scheduleTurnTimer();
     }
@@ -335,7 +374,7 @@ export class Room {
       roomId: this.id,
       timeControl: this.timeControl,
       gameNumber: this.gameNumber,
-      rated: this.rated,
+      rated: this.rated && !this.ratingVoid,
       startedAt: this.gameStartedAt,
       endedAt: this.clock.now(),
       result,
@@ -454,6 +493,7 @@ export class Room {
       forfeitMs: this.opts.forfeitMs,
       matched: this.matched,
       rated: g ? this.rated : this.wouldBeRated(),
+      ratingVoid: this.phase === 'ended' && this.ratingVoid,
       ratingChange: this.phase === 'ended' ? this.ratingChange : null,
     };
   }

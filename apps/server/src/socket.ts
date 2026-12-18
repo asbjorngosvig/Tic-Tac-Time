@@ -8,6 +8,7 @@ import {
   setTimeControlSchema,
   queueJoinSchema,
   tokenOnlySchema,
+  tokenSchema,
   type Ack,
   type ClientToServerEvents,
   type Role,
@@ -18,7 +19,7 @@ import { clientIp } from './clientIp.js';
 import type { Clock } from './clock.js';
 import { handler } from './handler.js';
 import type { Matchmaker } from './matchmaker.js';
-import type { PlayerService } from './players.js';
+import { sha256, type PlayerService } from './players.js';
 import type { RateLimiters } from './rateLimit.js';
 import type { Room } from './room.js';
 import type { RoomManager } from './roomManager.js';
@@ -28,7 +29,12 @@ interface SocketData {
   role: Role | null;
   /** The client's IP (behind a trusted proxy: from X-Forwarded-For); keys the rate limits. */
   ip: string;
+  /** The session token this socket last sent (any event with a `token`), for presence. */
+  token: string | null;
 }
+
+/** Socket.IO room holding every socket of one session token (by hash, never the raw token). */
+const tokenRoom = (tokenHash: string): string => `tok:${tokenHash}`;
 
 export interface SocketOptions {
   limits: RateLimiters;
@@ -50,8 +56,19 @@ export function attachSocketHandlers(
   opts: SocketOptions,
 ): void {
   const { limits } = opts;
+
+  /**
+   * Which session tokens have a socket connected (any page). A seated player counts as present
+   * while one does, so leaving the game page doesn't start the 30 s forfeit.
+   */
+  const online = new Map<string, Set<string>>();
+  const setPresence = (token: string, isOnline: boolean): void => {
+    for (const room of rooms.roomsWith(token)) room.setOnline(token, isOnline);
+  };
+
   rooms.onRoomCreated = (room: Room) => {
     room.onChange = () => io.to(room.id).emit('room:state', room.snapshot());
+    room.isOnline = (token) => online.has(token);
     players.attachRoom(room);
   };
   // A name change, login or logout shows up in every room where that token is seated.
@@ -59,6 +76,19 @@ export function attachSocketHandlers(
     for (const room of rooms.roomsWith(token)) {
       const seat = room.seatOf(token);
       if (seat) void players.refreshSeat(room, seat);
+    }
+  };
+
+  // Another browser changed the account's password: those tokens are logged out. Tell their open
+  // sockets, and show the seats they hold without the account.
+  players.onLoggedOut = (hashes) => {
+    const out = new Set(hashes);
+    io.to(hashes.map(tokenRoom)).emit('session:ended', { reason: 'passwordChanged' });
+    for (const room of rooms.all()) {
+      for (const seat of ['p1', 'p2'] as const) {
+        const token = room.tokenOf(seat);
+        if (token && out.has(sha256(token))) void players.refreshSeat(room, seat);
+      }
     }
   };
 
@@ -93,6 +123,34 @@ export function attachSocketHandlers(
     socket.data.role = null;
     const ip = clientIp(socket.handshake, opts.trustProxy);
     socket.data.ip = ip;
+    socket.data.token = null;
+
+    /** Records the token this socket speaks for (clients send it with hello, join, queue …). */
+    const noteToken = (token: string): void => {
+      const prev = socket.data.token;
+      if (prev === token) return;
+      if (prev) dropToken(prev);
+      socket.data.token = token;
+      void socket.join(tokenRoom(sha256(token)));
+      let set = online.get(token);
+      if (!set) online.set(token, (set = new Set()));
+      set.add(socket.id);
+      if (set.size === 1) setPresence(token, true);
+    };
+    const dropToken = (token: string): void => {
+      void socket.leave(tokenRoom(sha256(token)));
+      const set = online.get(token);
+      if (!set) return;
+      set.delete(socket.id);
+      if (set.size > 0) return;
+      online.delete(token);
+      setPresence(token, false);
+    };
+    socket.use(([, payload], next) => {
+      const token: unknown = (payload as { token?: unknown } | null)?.token;
+      if (tokenSchema.safeParse(token).success) noteToken(token as string);
+      next();
+    });
 
     const currentRoom = (): Room | undefined =>
       socket.data.roomId ? rooms.get(socket.data.roomId) : undefined;
@@ -227,7 +285,16 @@ export function attachSocketHandlers(
 
     socket.on('disconnect', () => {
       matchmaker.leave(socket.id);
+      // Gone from the server first, so leaving the room starts the forfeit countdown if this was
+      // the token's last socket.
+      const token = socket.data.token;
+      socket.data.token = null;
+      const set = token ? online.get(token) : undefined;
+      set?.delete(socket.id);
+      const last = token !== null && set?.size === 0;
+      if (last) online.delete(token);
       leaveCurrent();
+      if (last) setPresence(token, false);
     });
   });
 }

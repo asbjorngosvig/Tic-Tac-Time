@@ -63,6 +63,12 @@
   const myName = $derived(player.session?.registered ? player.session.name.toLowerCase() : null);
   const isMe = (e: LeaderboardEntry): boolean => e.nickname.toLowerCase() === myName;
   const pages = $derived(page ? Math.max(1, Math.ceil(page.total / PAGE)) : 1);
+  // The highlighted row says where you stand; only off this page does a line say it instead.
+  const meOffPage = $derived(
+    page?.me && !page.entries.some(isMe)
+      ? `You're #${page.me.rank} in ${TIME_CONTROLS[tc].name} at ${page.me.rating}.`
+      : null,
+  );
 </script>
 
 {#snippet table(rows: LeaderboardEntry[], caption: string)}
@@ -128,12 +134,9 @@
     {:else if !page}
       <p class="kicker blink">Loading…</p>
     {:else}
-      {#if page.me}
-        <p class="mine" role="status">
-          You're <strong>#{page.me.rank}</strong> in {TIME_CONTROLS[tc].name} at
-          {page.me.rating}.
-        </p>
-      {:else if player.loaded && !player.session?.registered}
+      {#if meOffPage}
+        <p class="mine">{meOffPage}</p>
+      {:else if !page.me && player.loaded && !player.session?.registered}
         <p class="mine">
           <a href="/profile" onclick={router.link}>Create an account</a> to get rated and appear here.
         </p>
@@ -171,12 +174,13 @@
 
   .boards .page-title {
     margin: 0.5rem 0 1rem;
+    /* The longest title: fits a 360 px phone (12 letters). */
+    font-size: clamp(1.6rem, 7.6vw, 4.4rem);
   }
 
   .tabs {
     margin-top: 1.5rem;
     display: flex;
-    flex-wrap: wrap;
     gap: 0;
     border-bottom: 3px solid var(--text);
   }
@@ -216,6 +220,25 @@
   .tab-label {
     font-size: 1.05rem;
     line-height: 1;
+  }
+
+  /* Phones: three equal tabs on one row. */
+  @media (max-width: 479px) {
+    .tab {
+      flex: 1 1 0;
+      min-width: 0;
+      padding-inline: 0.3rem;
+    }
+
+    .tab-name {
+      font-size: 0.75rem;
+      letter-spacing: 0.02em;
+    }
+
+    /* The highlighted row (and aria-current) is enough here; the badge would wrap the row. */
+    .you {
+      display: none;
+    }
   }
 
   .panel-body {
@@ -286,6 +309,7 @@
 
   .you {
     margin-left: 0.4rem;
+    white-space: nowrap;
     font-family: var(--font-pixel);
     font-size: 0.75rem;
     letter-spacing: 0.1em;

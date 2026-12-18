@@ -11,7 +11,7 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
 
 ## Bugs
 
-1. **Coming back to the site doesn't stop the 30 s abandonment forfeit**: high.
+1. **[Fixed]** **Coming back to the site doesn't stop the 30 s abandonment forfeit**: high.
    Steps: Bob and Carol play a link game. Bob closes all his tabs, then within a few seconds opens
    `[::1]:5174/` again. What happened: the front page shows the yellow "Back to your game" bar,
    so Bob is connected, but Carol still sees "Bob · Away · forfeits in 23s" and Bob loses by
@@ -22,7 +22,7 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
    seat disconnected. Expected: any connected socket with the seat's token keeps the seat present
    (or at least the bar says "Away: you forfeit in 23 s, go back now"). With real clocks this
    rarely matters (the clock flags first), but with Rapid's 30 s it's a coin flip.
-2. **Changing the password doesn't tell the other browsers they were logged out**: medium.
+2. **[Fixed]** **Changing the password doesn't tell the other browsers they were logged out**: medium.
    Steps: Alice is logged in on `localhost`. On `fourth.localhost` she logs in and changes the
    password ("Password changed."). What happened on `localhost`: the header still says
    "Alice (logged in)" and `/play` still says "Searching as Alice. Rated in Bullet if your
@@ -32,21 +32,21 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
    message ever says why. Expected: the server pushes a session change to the other tokens' open
    sockets (the header switches to "Log in" and the name dialog opens with "You were logged out
    because the password changed"), and a nameless token shouldn't be paired in quick match.
-3. **A rated Bullet game can be lost without making a move**: medium.
+3. **[Fixed]** **A rated Bullet game can be lost without making a move**: medium.
    Steps: real clocks. Bob and Carol queue Bullet; Bob's tab is in the background when the match
    opens. What happened: the countdown runs, Bob is X, and 5 s later he loses "on time" at 0.0,
    −18 rating, without ever having seen the board. Expected: either a first-move allowance (as
    chess sites do: the first move gets its own longer timer, or a game with no move yet is
    aborted and unrated), or at least no rating change when the first move never happens.
    Standard (10 s) has the same problem to a lesser degree.
-4. **Leaderboards heading runs off a 360 px phone**: low. Steps: `/leaderboards` at 360×740 (a
+4. **[Fixed]** **Leaderboards heading runs off a 360 px phone**: low. Steps: `/leaderboards` at 360×740 (a
    common Android width). What happened: "LEADERBOARDS" is 361 px wide in a 343 px box, the final
    S is cut off and the page scrolls sideways (document 377 px wide). At 375 px it just touches the
    screen edge. Other pages fit at 360 px.
 
 ## Confusing UX
 
-5. **When the game ends while you're away, the bar just disappears**: medium.
+5. **[Fixed]** **When the game ends while you're away, the bar just disappears**: medium.
    Steps: Bob is in a rated quick match, clicks the header logo (bar appears), Alice resigns.
    What happened: within 5 s the bar silently vanishes. Bob never sees "You win", his +16, or
    Alice's rematch request. The same happens after an abandonment loss (bug 1): the bar goes, no
@@ -55,7 +55,7 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
 6. **"Back to your game" doesn't say how urgent it is**: low. The bar reads only "● Back to your
    game" whether it's your move with 4 s left or the opponent's move. Suggest "Your move vs Bob ·
    8.6" / "Bob to move", ideally with the clock ticking.
-7. **New game on the result card while seated in another live game jumps there with no word**:
+7. **[Fixed]** **New game on the result card while seated in another live game jumps there with no word**:
    low. Steps: Bob's old tab shows a finished game; in another tab he's playing Carol. He clicks
    "New game" on the old result card. What happened: the tab silently lands in the live game
    against Carol (opponent's move, Resign button). It works, but it's surprising. Expected: a
@@ -74,7 +74,7 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
     matched player, so a link would let nobody play. The opponent face says "OPPONENT · Away".
     Expected: "Waiting for your opponent to join…" without the invite panel. (No-show itself
     works: "Opponent didn't show — searching again." and re-queued.)
-11. **IN_GAME pages show two or three "Back to your game" links**: low (owner dislikes text). On
+11. **[Fixed]** **IN_GAME pages show two or three "Back to your game" links**: low (owner dislikes text). On
     the front page after Create a game: yellow bar + "You're still in a game that's in progress.
     Finish or resign it first." + a "Back to your game" button. On `/play`: bar + "SEARCH STOPPED"
     - a long upper-case sentence + "Back to your game" + "Back to start". The bar alone (or the
@@ -89,17 +89,17 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
 
 ## Visual / layout
 
-14. **Leaderboard "You're #3 in Bullet at 483." box repeats the highlighted row** right below
+14. **[Fixed]** **Leaderboard "You're #3 in Bullet at 483." box repeats the highlighted row** right below
     it (row with gold bar and a YOU badge): low, taste. One of the two is enough; on the phone the
     YOU badge also makes Carol's row twice as tall as the others.
-15. **Phone: "Rapid" wraps to its own row** in the time-control picker (front page, `/play`) and
+15. **[Fixed]** **Phone: "Rapid" wraps to its own row** in the time-control picker (front page, `/play`) and
     in the leaderboard tabs: low, taste. Three equal narrower buttons would fit in 343 px.
-16. **404 text "There's no level at this address"**: low. "Level" is game slang that doesn't fit
+16. **[Fixed]** **404 text "There's no level at this address"**: low. "Level" is game slang that doesn't fit
     here; "There's nothing at this address" reads cleaner.
 
 ## Accessibility (screen reader, from the accessibility tree)
 
-17. **Nothing is announced during a game**: medium for screen-reader users. There is no live
+17. **[Fixed]** **Nothing is announced during a game**: medium for screen-reader users. There is no live
     region for the turn: after the opponent moved there was no `aria-live`/`status` element on
     the page, so "Your move" and the opponent's move ("Alice played square 5") aren't announced
     (only the 4th-piece warning is a `status`). The
@@ -111,7 +111,7 @@ Severity: **high** = loses a game or data, **medium** = real users will hit it, 
     `row`/`gridcell`), which is invalid ARIA and some readers announce it oddly. Squares are
     "Square 1…9" with no row/column hint and no "winning" state. A plain group of buttons (or
     proper rows) would be safer.
-19. **Odd accessible names**: low. The `/play` heading reads "Findingopponent" (no space between
+19. **[Fixed]** **Odd accessible names**: low. The `/play` heading reads "Findingopponent" (no space between
     the two pixel-font lines); the empty "Others" counter reads "unknown searching Standard"; the
     leaderboard status reads "You're in Bullet at 483." (the "#3" is dropped); the rating line on
     the result card reads "Your rating · opponent 516 +16 484 −16".

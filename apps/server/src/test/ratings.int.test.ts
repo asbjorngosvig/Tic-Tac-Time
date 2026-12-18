@@ -81,7 +81,9 @@ describe('rated games', () => {
     const a = await h.account('Alice');
     const b = await h.account('Bob');
     const { x, o } = await h.quickMatch(a.token, b.token);
-    // Game 1: Alice (X) resigns.
+    // Game 1: one move each (a game with a player who never moved isn't rated), Alice resigns.
+    await x.emit('game:move', { cell: 0 });
+    await o.emit('game:move', { cell: 3 });
     await x.emit('game:resign', {});
     await x.waitFor(recorded, 'game 1 recorded');
 
@@ -93,7 +95,10 @@ describe('rated games', () => {
     const g2 = await x.waitFor((s) => s.phase === 'playing' && s.gameNumber === 2);
     expect(g2.ratingChange).toBeNull();
     expect(g2.players.X.profile?.name).toBe('Bob');
-    h.clock.advance(10_000);
+    // Bob (X) and Alice (O) move at once; Bob then uses up his 10 s + 2 s.
+    await o.emit('game:move', { cell: 0 });
+    await x.emit('game:move', { cell: 3 });
+    h.clock.advance(12_000);
     const end = await x.waitFor((s) => s.gameNumber === 2 && recorded(s), 'game 2 recorded');
     expect(end.result).toMatchObject({ winner: 'O', reason: 'timeout' });
 
@@ -113,12 +118,48 @@ describe('rated games', () => {
     const a = await h.account('Alice');
     const b = await h.account('Bob');
     const { x, o } = await h.quickMatch(a.token, b.token);
+    await x.emit('game:move', { cell: 0 });
+    await o.emit('game:move', { cell: 3 });
+    // Bob leaves the site entirely (his account browser too).
     o.close();
-    await x.waitFor((s) => !s.players.O.connected);
+    b.close();
+    await x.waitFor((s) => !s.players.O.connected && s.players.O.disconnectedAt !== null);
     h.clock.advance(5000);
     const end = await x.waitFor(recorded, 'recorded');
     expect(end.result).toMatchObject({ winner: 'X', reason: 'abandon' });
     expect((await profile('Bob')).recent[0]).toMatchObject({ result: 'loss', reason: 'abandon' });
+  });
+
+  it("doesn't rate a game in which a player never moved", async () => {
+    const a = await h.account('Alice');
+    const b = await h.account('Bob');
+    const { x, o } = await h.quickMatch(a.token, b.token, { timeControl: 'bullet' });
+    // Bob (O) never moves: X moves, then O's 5 s run out.
+    await x.emit('game:move', { cell: 4 });
+    h.clock.advance(5000);
+    const end = await o.waitFor((s) => s.phase === 'ended', 'ended');
+    expect(end).toMatchObject({
+      result: { winner: 'X', reason: 'timeout' },
+      rated: true,
+      ratingVoid: true,
+      ratingChange: null,
+    });
+    await h.app.players.settled();
+    expect((await profile('Alice')).ratings.bullet).toBeNull();
+    expect((await profile('Bob')).recent).toEqual([]);
+
+    // Each game is decided on its own: Alice resigns the rematch before anyone moves.
+    await x.emit('rematch:request', {});
+    await o.emit('rematch:request', {});
+    h.clock.advance(3000);
+    const g2 = await x.waitFor((s) => s.phase === 'playing' && s.gameNumber === 2);
+    expect(g2.ratingVoid).toBe(false);
+    await x.emit('game:resign', {});
+    expect(await x.waitFor((s) => s.gameNumber === 2 && s.phase === 'ended')).toMatchObject({
+      ratingVoid: true,
+    });
+    await h.app.players.settled();
+    expect((await profile('Alice')).ratings.bullet).toBeNull();
   });
 
   it('keeps link games casual, even between two accounts', async () => {

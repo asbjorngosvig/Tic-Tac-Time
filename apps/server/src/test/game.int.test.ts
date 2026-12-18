@@ -222,6 +222,51 @@ describe('reconnection', () => {
   });
 });
 
+describe('presence', () => {
+  // Long clocks, so only the 30 s forfeit can end the game.
+  beforeEach(async () => {
+    await h.close();
+    h = await createHarness({ initialClockMs: 120_000 });
+  });
+
+  it("doesn't forfeit a player who is back on the site on another page", async () => {
+    const { x, o } = await h.startGame();
+    x.close();
+    await o.waitFor((s) => s.players.X.disconnectedAt !== null, 'forfeit countdown');
+    h.clock.advance(5000);
+    // Back on the front page: the client asks about its live game (any event with the token).
+    const front = await h.browser(x.token);
+    expect(await front.emit('game:live', { token: x.token })).toEqual({
+      ok: true,
+      roomId: o.last().roomId,
+    });
+    const s = await o.waitFor((s) => s.players.X.disconnectedAt === null, 'countdown stopped');
+    expect(s.players.X.connected).toBe(false); // not looking at the game
+    h.clock.advance(60_000);
+    expect(o.last().phase).toBe('playing');
+
+    // Gone from the site entirely: the countdown starts again.
+    front.close();
+    await o.waitFor((s) => s.players.X.disconnectedAt !== null, 'countdown again');
+    h.clock.advance(30_000);
+    expect(await o.waitFor((s) => s.phase === 'ended')).toMatchObject({
+      result: { winner: 'O', reason: 'abandon' },
+    });
+  });
+
+  it("doesn't forfeit a player who goes to watch another game", async () => {
+    const { x, o } = await h.startGame();
+    const other = await h.createRoom();
+    expect(await x.emit('room:join', { roomId: other, token: x.token, watch: true })).toMatchObject(
+      { ok: true, role: 'spectator' },
+    );
+    const s = await o.waitFor((s) => !s.players.X.connected, 'X left the room');
+    expect(s.players.X.disconnectedAt).toBeNull();
+    h.clock.advance(60_000);
+    expect(o.last().phase).toBe('playing');
+  });
+});
+
 describe('room cleanup', () => {
   it('deletes a finished room after both players leave', async () => {
     const { roomId, x, o } = await h.startGame();

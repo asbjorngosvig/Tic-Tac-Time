@@ -89,6 +89,14 @@
     <span class="blink" aria-hidden="true">●</span>
     <span class="go">Back to your game <PixelArrow /></span>
   </a>
+{:else if liveGame.endedId}
+  <!-- That game ended while you were away: its result, rating change and rematch are there. -->
+  <div class="live-bar ended">
+    <a class="go" href="/game/{liveGame.endedId}" onclick={router.link}
+      >Game over · See result <PixelArrow /></a
+    >
+    <button class="dismiss" onclick={() => liveGame.dismissEnded()} aria-label="Dismiss">✕</button>
+  </div>
 {/if}
 
 <NameDialog />
@@ -175,8 +183,36 @@
   }
 
   .live-bar:hover .go,
-  .live-bar:focus-visible .go {
+  .live-bar:focus-visible .go,
+  .live-bar .go:hover,
+  .live-bar .go:focus-visible {
     text-decoration-thickness: 3px;
+  }
+
+  .live-bar.ended {
+    position: relative;
+    background: var(--surface);
+    color: var(--text);
+    border-bottom-color: var(--text);
+  }
+
+  .live-bar.ended .go {
+    color: inherit;
+    min-height: 44px;
+  }
+
+  .live-bar .dismiss {
+    position: absolute;
+    right: var(--gutter);
+    top: 50%;
+    transform: translateY(-50%);
+    min-width: 44px;
+    min-height: 44px;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
 
   .glyphs {

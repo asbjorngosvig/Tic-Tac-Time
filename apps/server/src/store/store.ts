@@ -26,7 +26,8 @@ export interface Store {
   linkToken(accountId: number, tokenHash: string, now: number): Promise<void>;
   unlinkToken(tokenHash: string): Promise<void>;
   /** Unlinks every token of the account except `keepTokenHash` (logs other browsers out). */
-  unlinkOtherTokens(accountId: number, keepTokenHash: string): Promise<void>;
+  /** Logs out every other token of the account; returns the token hashes it removed. */
+  unlinkOtherTokens(accountId: number, keepTokenHash: string): Promise<string[]>;
 
   // --- Moderation (the `admin` tool) --------------------------------------
   /** Accounts whose name starts with `prefix` (any case), by name. */

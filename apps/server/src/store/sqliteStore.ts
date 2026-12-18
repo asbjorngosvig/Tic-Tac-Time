@@ -232,7 +232,9 @@ export function openSqliteStore(path: string): Store {
     password: q('SELECT password_hash, password_salt FROM accounts WHERE id = ?'),
     setPassword: q('UPDATE accounts SET password_hash = ?, password_salt = ? WHERE id = ?'),
     unlinkToken: q('DELETE FROM account_tokens WHERE token_hash = ?'),
-    unlinkOthers: q('DELETE FROM account_tokens WHERE account_id = ? AND token_hash <> ?'),
+    unlinkOthers: q<{ token_hash: string }>(
+      'DELETE FROM account_tokens WHERE account_id = ? AND token_hash <> ? RETURNING token_hash',
+    ),
     linkToken: q(
       `INSERT INTO account_tokens (token_hash, account_id, created_at) VALUES (?, ?, ?)
        ON CONFLICT(token_hash) DO UPDATE SET account_id = excluded.account_id,
@@ -355,9 +357,8 @@ export function openSqliteStore(path: string): Store {
     unlinkToken: async (tokenHash) => {
       s.unlinkToken.run(tokenHash);
     },
-    unlinkOtherTokens: async (accountId, keep) => {
-      s.unlinkOthers.run(accountId, keep);
-    },
+    unlinkOtherTokens: async (accountId, keep) =>
+      s.unlinkOthers.all(accountId, keep).map((r) => r.token_hash),
     listAccounts: async (prefix) => {
       const p = nicknameKey(prefix);
       return s.listAccounts.all(p, p).map(toAccount);

@@ -6,7 +6,7 @@
   const c = {
     kicker: 'Page not found',
     title: 'Nothing here',
-    body: ["There's no level at this address. Check the link, or create a game instead."],
+    body: ["There's nothing at this address. Check the link, or start a game from the menu."],
   };
 
   const notFoundW = pixelWidth('404');

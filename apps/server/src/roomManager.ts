@@ -46,6 +46,10 @@ export class RoomManager {
     return undefined;
   }
 
+  all(): IterableIterator<Room> {
+    return this.rooms.values();
+  }
+
   /** Rooms where `token` holds a seat. */
   roomsWith(token: string): Room[] {
     return [...this.rooms.values()].filter((r) => r.holdsSeat(token));

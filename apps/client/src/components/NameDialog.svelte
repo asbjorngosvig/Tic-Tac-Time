@@ -27,7 +27,10 @@
       mode = triedName ? 'login' : player.dialogMode;
       name = player.dialogOpen && player.session ? '' : player.wanted;
       password = '';
-      error = player.helloError && !player.session ? errorText(player.helloError) : null;
+      error =
+        player.notice ??
+        (player.helloError && !player.session ? errorText(player.helloError) : null);
+      player.notice = null;
       el.showModal();
     } else if (!open && el.open) {
       el.close();

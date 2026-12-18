@@ -111,4 +111,36 @@
     /* Lines up under the name, past the arrow (0.6em of the 0.78rem name) and its gap. */
     padding-left: calc(0.6 * 0.78rem + 0.4rem);
   }
+
+  /* Phones: Bullet / Standard / Rapid as three equal boxes on one row. */
+  @media (max-width: 479px) {
+    .picker {
+      width: 100%;
+    }
+
+    .options {
+      flex-wrap: nowrap;
+      gap: 0.4rem;
+    }
+
+    .option {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 0.5rem 0.25rem 0.4rem;
+    }
+
+    .name {
+      font-size: 0.75rem;
+      letter-spacing: 0;
+    }
+
+    /* The pick shows by the thick border and shadow; no room for the arrow. */
+    .name :global(.pick) {
+      display: none;
+    }
+
+    .label {
+      padding-left: 0;
+    }
+  }
 </style>

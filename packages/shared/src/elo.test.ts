@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ELO_FLOOR, ELO_START, eloUpdate, expectedScore, rateGame } from './elo.js';
+import {
+  ELO_FLOOR,
+  ELO_START,
+  countsForRating,
+  eloUpdate,
+  expectedScore,
+  rateGame,
+} from './elo.js';
 
 describe('Elo', () => {
   it('starts everyone at 500', () => {
@@ -38,5 +45,13 @@ describe('Elo', () => {
     const after = rateGame(120, 110);
     expect(after.loser).toBe(ELO_FLOOR);
     expect(after.winner - 120).toBeGreaterThan(110 - after.loser);
+  });
+});
+
+describe('countsForRating', () => {
+  it('needs a move from both players', () => {
+    expect(countsForRating({ X: 1, O: 1 })).toBe(true);
+    expect(countsForRating({ X: 3, O: 0 })).toBe(false);
+    expect(countsForRating({ X: 0, O: 0 })).toBe(false);
   });
 });

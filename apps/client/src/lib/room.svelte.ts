@@ -1,5 +1,6 @@
 import type { ErrorCode, Mark, Role, Snapshot, TimeControlId } from '@ttt/shared';
 import { player } from './account.svelte';
+import { router } from './router.svelte';
 import { timeControlPref } from './timeControl.svelte';
 import { getSessionToken } from './session';
 import { socket } from './socket';
@@ -148,14 +149,23 @@ class RoomStore {
   private flashTimer: ReturnType<typeof setTimeout> | undefined;
   notice = $state<string | null>(null);
 
-  flash(msg: string): void {
+  flash(msg: string, ms = 1800): void {
     this.notice = msg;
     clearTimeout(this.flashTimer);
-    this.flashTimer = setTimeout(() => (this.notice = null), 1800);
+    this.flashTimer = setTimeout(() => (this.notice = null), ms);
   }
 }
 
 export const room = new RoomStore();
+
+/**
+ * Refused with `IN_GAME` (create a game, find an opponent, New game): go to the live game this
+ * browser is still seated in, with a short note on arrival.
+ */
+export function backToLiveGame(roomId: string): void {
+  router.go(`/game/${roomId}`);
+  room.flash("You're still in this game", 3500);
+}
 
 /** Why `room:create` was refused, in words; other failures read as "couldn't reach the server". */
 export const CREATE_ERROR_TEXT: Partial<Record<ErrorCode, string>> = {

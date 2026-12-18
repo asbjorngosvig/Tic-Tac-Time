@@ -19,7 +19,13 @@
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import { player } from '../lib/account.svelte';
   import { queue } from '../lib/queue.svelte';
-  import { CREATE_ERROR_TEXT, CreateRoomError, createRoom, room } from '../lib/room.svelte';
+  import {
+    CREATE_ERROR_TEXT,
+    CreateRoomError,
+    backToLiveGame,
+    createRoom,
+    room,
+  } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
   import { timeControlPref } from '../lib/timeControl.svelte';
 
@@ -82,7 +88,7 @@
     } catch (err) {
       // Seated in another live game: go back to it rather than forfeit it.
       if (err instanceof CreateRoomError && err.inGame) {
-        router.go(`/game/${err.inGame}`);
+        backToLiveGame(err.inGame);
         return;
       }
       const code = err instanceof CreateRoomError ? err.code : null;
@@ -125,6 +131,46 @@
     if (!s || s.phase !== 'waiting') return null;
     const seated = (['X', 'O'] as const).filter((m) => s.players[m].joined);
     return seated.length === 1 ? (s.players[seated[0]!].profile?.name ?? null) : null;
+  });
+
+  /**
+   * Screen readers (a polite live region): game start, the opponent's move by square, whose turn
+   * it is, game over. Only placements: never which piece is oldest or about to vanish. The
+   * result itself is read from the result card, which takes focus.
+   */
+  let announcement = $state('');
+  let seen = '';
+  let seenMoves = 0;
+  $effect(() => {
+    if (!s) return;
+    const moves = s.players.X.movesMade + s.players.O.movesMade;
+    const key = `${s.roomId}:${s.gameNumber}:${s.phase}:${moves}`;
+    if (key === seen) return;
+    const first = seen === '';
+    const sameGame = seen.startsWith(`${s.roomId}:${s.gameNumber}:`);
+    seen = key;
+    if (first) {
+      seenMoves = moves;
+      return; // just opened the page: the status line says it
+    }
+    const turn = (mark: Mark): string =>
+      mark === me ? 'Your move.' : `${labelFor(mark)} to move.`;
+    // A new placement since the last announcement (not an old move again on a timeout).
+    const isNew = sameGame && moves > seenMoves;
+    seenMoves = moves;
+    const last = s.lastMove;
+    const played =
+      isNew && last && last.by !== me
+        ? `${labelFor(last.by)} played square ${last.cell + 1}. `
+        : '';
+    if (s.phase === 'playing') {
+      announcement =
+        moves === 0
+          ? `Game started.${me ? ` You play ${me}.` : ''} ${turn(s.toMove)}`
+          : played + turn(s.toMove);
+    } else if (s.phase === 'ended') {
+      announcement = `${played}Game over.`;
+    }
   });
 
   const statusText = $derived.by(() => {
@@ -223,6 +269,7 @@
             role={room.role}
             rematch={s.rematch}
             rated={s.rated}
+            ratingVoid={s.ratingVoid}
             ratingChange={s.ratingChange}
             opponentConnected={me ? s.players[other(me)].connected : true}
             names={{
@@ -237,6 +284,7 @@
           <div class="notice" role="alert">{room.notice}</div>
         {/if}
       </div>
+      <div class="sr-only" role="status">{announcement}</div>
     </div>
 
     <aside class="sheet" aria-label="Scoresheet">
@@ -582,10 +630,11 @@
     gap: 1.25rem;
   }
 
+  /* Top of the board, so it's on screen on arrival (e.g. "You're still in this game"). */
   .notice {
     position: absolute;
     left: 12px;
-    bottom: 12px;
+    top: 12px;
     z-index: 4;
     padding: 0.45rem 0.7rem;
     font-family: var(--font-pixel);
