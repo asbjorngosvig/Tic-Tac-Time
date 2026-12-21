@@ -162,8 +162,7 @@ class RoomStore {
     if (ranked === this.snapshot?.ranked) return;
     if (ranked && !(await player.requireAccount())) return;
     const res = await socket.emitWithAck('room:ranked', { ranked });
-    if (res.ok) createPref.ranked = ranked;
-    else this.flash(ERROR_TEXT[res.error] ?? res.error);
+    if (!res.ok) this.flash(ERROR_TEXT[res.error] ?? res.error);
   }
 
   async setTimeControl(timeControl: TimeControlId): Promise<void> {
@@ -204,9 +203,6 @@ export const CREATE_ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
   IN_GAME: "You're still in a game that's in progress. Finish or resign it first.",
   ACCOUNT_REQUIRED: 'Ranked games need an account.',
 };
-
-/** Casual or ranked for the next Create a game (this page load only; casual by default). */
-export const createPref = $state({ ranked: false });
 
 /** A refused `room:create`; `inGame` is the live game this browser is still seated in. */
 export class CreateRoomError extends Error {

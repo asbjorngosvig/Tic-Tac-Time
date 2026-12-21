@@ -200,8 +200,9 @@ with ordinary-looking names (no BOT tag) that it seats itself, without a socket
 - **What's rated.** Quick-match games and **ranked** link games between two **different**
   registered, logged-in players, including rematches in the same room (decided when each game
   starts). In quick match, if either player is a guest the game is casual for both (the `/play`
-  page says so). A link game is **casual** unless its creator picks **Ranked** (next to the time
-  control, on the front page or in the invite panel until someone joins; needs an account). In a
+  page says so). A link game is **casual** unless its creator picks **Ranked** (in the game's
+  invite panel, next to the time control, until someone joins; needs an account; the front page
+  has no Casual/Ranked choice, every new game starts casual). In a
   ranked room a guest can watch but not take the seat (`ACCOUNT_REQUIRED`), the same account
   can't take both seats (`SAME_ACCOUNT`), and a game starts only once both seated players are
   logged in (a player who logs out while waiting holds it up until they log back in). Wins by line, timeout, resignation and abandonment all count; a game that never

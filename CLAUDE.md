@@ -140,7 +140,8 @@ apps/client/src/
                 Game (clock case, board, scoresheet, resign, invite), Queue (/play: searching
                 screen, elapsed time, players searching, Cancel)
   components/   OptionPicker (generic pixel radio group) → TimeControlPicker (in CreateGame and
-                Queue) and RankedPicker (Casual/Ranked: CreateGame and the invite panel), Board,
+                Queue) and RankedPicker (Casual/Ranked: only in the waiting game's invite panel; every created game
+                starts casual), Board,
                 Clock (one chess-clock face; redraws every animation frame, tenths under 10 s),
                 Piece (pixel X/O sprite used everywhere), PixelArrow, CreateGame, Countdown,
                 ResultOverlay (docks below the board under 560px; rating change after rated
