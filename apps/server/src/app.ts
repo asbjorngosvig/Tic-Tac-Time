@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import sirv from 'sirv';
 import { Server } from 'socket.io';
+import { BotService, type BotServiceOptions } from './bots/botService.js';
 import { createSystemClock, type Clock } from './clock.js';
 import { DEFAULT_ROOM_OPTIONS, type RoomOptions } from './room.js';
 import { Matchmaker } from './matchmaker.js';
@@ -41,6 +42,11 @@ export interface AppOptions {
    * `/loadtest-stats` for `scripts/loadtest.mjs`.
    */
   loadtest?: boolean;
+  /**
+   * Ladder bots in quick match (`TTT_BOTS`, on by default in production). Off unless set, so
+   * tests opt in. An object turns them on with options (a seeded rng, names).
+   */
+  bots?: boolean | BotServiceOptions;
 }
 
 export const DEFAULT_MAX_ROOMS = 5000;
@@ -52,6 +58,8 @@ export interface App {
   matchmaker: Matchmaker;
   store: Store;
   players: PlayerService;
+  /** Null when bots are off. */
+  bots: BotService | null;
   listen(port: number, host?: string): Promise<number>;
   close(): Promise<void>;
 }
@@ -119,6 +127,10 @@ export function createApp(opts: AppOptions = {}): App {
     maxRooms: opts.maxRooms ?? DEFAULT_MAX_ROOMS,
   });
 
+  const bots = opts.bots
+    ? new BotService(store, players, rooms, matchmaker, clock, opts.bots === true ? {} : opts.bots)
+    : null;
+
   return {
     http,
     io,
@@ -126,6 +138,7 @@ export function createApp(opts: AppOptions = {}): App {
     matchmaker,
     store,
     players,
+    bots,
     listen: (port, host) =>
       new Promise((resolve, reject) => {
         http.once('error', reject);
@@ -136,6 +149,8 @@ export function createApp(opts: AppOptions = {}): App {
       }),
     close: async () => {
       loopDelay?.disable();
+      await bots?.ready;
+      bots?.close();
       matchmaker.close();
       rooms.close();
       await new Promise<void>((resolve) => void io.close(() => resolve()));

@@ -39,6 +39,15 @@ describe('admin tool', () => {
     expect(out.at(-1)).toBe('1 account');
   });
 
+  it('marks ladder bots in the list', async () => {
+    await make('Alice');
+    await store.createBotAccount('Mikkel_92', 0);
+    expect(await admin('list')).toBe(0);
+    expect(out.find((l) => l.startsWith('Mikkel_92'))).toMatch(/ bot$/);
+    expect(out.find((l) => l.startsWith('Alice'))).not.toMatch(/bot/);
+    expect(out.at(-1)).toBe('2 accounts (1 bot)');
+  });
+
   it('renames, validating the new name', async () => {
     await make('Alice');
     await make('Bobby');

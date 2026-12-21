@@ -13,6 +13,7 @@
     "start": "node apps/server/dist/index.js",
     "release": "pnpm build && node scripts/release.mjs",
     "admin": "pnpm --silent --filter @ttt/server admin",
+    "bots:calibrate": "pnpm --silent --filter @ttt/server bots:calibrate",
     "backup": "node scripts/backup.mjs",
     "loadtest": "node scripts/loadtest.mjs",
     "selfplay": "node scripts/selfplay.mjs",

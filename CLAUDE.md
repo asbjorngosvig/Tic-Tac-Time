@@ -58,8 +58,11 @@ apps/server/src/
                 TTT_TEST_CLOCK_MS=<ms> (testClock.ts; unset/empty = off, else a positive integer
                 or startup fails) → roomOptions.initialClockMs for every room (increments still
                 apply), for slow AI playtesters on a LOCAL server only; warns like TTT_LOADTEST
+                TTT_BOTS (bots/config.ts parseBotsEnv: unset/1 = on, 0 = off, else startup
+                fails) → createApp({bots}); logs the bot count
   admin.ts      `pnpm admin` / release `node admin.mjs`: list/rename/delete/block/unblock/blocked
-                on the DB (logic in adminCommands.ts, tested); safe while the server runs
+                on the DB (logic in adminCommands.ts, tested; `list` marks bots); safe while the
+                server runs
   clientIp.ts   parseTrustProxy(TRUST_PROXY) → hop count; clientIp(handshake, hops): socket
                 address, or the X-Forwarded-For entry `hops` from the right, as a rateKey
                 (::ffff:-mapped → IPv4, other IPv6 → its /64 prefix)
@@ -69,11 +72,14 @@ apps/server/src/
                 = legacy N=2^14), outdated() → re-hash on login, dummy hash at the same cost;
                 every hash goes through a process-wide Semaphore(SCRYPT_CONCURRENCY = 2)
   quietSqlite.ts  drops node:sqlite's ExperimentalWarning (also a Vitest setup file)
-  app.ts        createApp({store?, trustProxy?, rateLimits?, maxRooms?, scryptParams?}): http server + sirv (serves the built client with a fallback
+  app.ts        createApp({store?, trustProxy?, rateLimits?, maxRooms?, scryptParams?, bots?}):
+                bots off unless set (tests opt in; index.ts turns them on); http server + sirv (serves the built client with a fallback
                 for page routes) + Socket.IO + /healthz; store defaults to in-memory SQLite
-  store/        store.ts (async Store interface: accounts, tokens, ratings, rated games,
-                leaderboards); sqliteStore.ts (node:sqlite, loaded lazily via createRequire;
-                migrations via PRAGMA user_version; ':memory:' in tests)
+  store/        store.ts (async Store interface: accounts (`isBot`), tokens, ratings, rated games,
+                leaderboards, createBotAccount/botAccounts); sqliteStore.ts (migration v5 adds
+                accounts.is_bot; bots get BOT_PASSWORD, which never decodes, so no login;
+                node:sqlite, loaded lazily via createRequire; migrations via PRAGMA
+                user_version; ':memory:' in tests)
   names.ts      NameRegistry (unregistered names held per token while any socket is connected,
                 plus a grace period)
   players.ts    PlayerService: hello/setName/register/login/logout/changePassword (take a
@@ -87,21 +93,34 @@ apps/server/src/
   clock.ts      Clock interface; createSystemClock(); ManualClock (fake time for tests)
   room.ts       Room: time control (fixed per room), `matched` flag, `ranked` (setRanked, canStart), seats/tokens, seat profiles,
                 phases (waiting→countdown→playing→ended), turn timer, 30 s forfeit timer, rematch
-                (swaps X/O), rated flag fixed at game start, onGameEnded, snapshot(), isExpired()
-  roomManager.ts  create/get rooms, sweep expired rooms every 30 s. Doesn't depend on
-                Socket.IO
+                (swaps X/O), rated flag fixed at game start, onGameEnded, snapshot(), isExpired();
+                for server-side players only: watch(fn) (extra change listener), gameState()
+                (with piece order: never send it), markOfSeat(seat)
+  roomManager.ts  create/get rooms, sweep expired rooms every 30 s, onRoomRemoved (remove,
+                sweep, close). Doesn't depend on Socket.IO
   matchmaker.ts Matchmaker: one quick-match FIFO per time control, keyed by session token (member
                 ids = socket ids; a token is in one queue at a time);
                 pairs two distinct tokens → rooms.create() → claims p1/p2 → onMatched; 15 s join
-                deadline → onNoShow + room removed. No Socket.IO
+                deadline → onNoShow + room removed. onLonely(token, tc) after BOT_MATCH_AFTER_MS
+                (15 s) alone in one control's queue, then every BOT_RETRY_MS (3 s) while waiting;
+                pairWithBot(token, tc, botToken) → a matched room like pair(). No Socket.IO
+  bots/         ladder bots (see Architecture): config.ts (BOT_NAMES, BOT_COUNT 8, per-bot
+                strength factors, BOT_MATCH_AFTER_MS, BOT_REMATCH_CHANCE, parseBotsEnv);
+                policy.ts (pure: Pos/play/winningMoves/safeMoves, chooseMove with BotStrength,
+                BASE_STRENGTH, reference players random/greedy/minimax, seededRng);
+                botService.ts (BotService: accounts + tokens on startup, matchLonely → closest
+                rating, one BotGame per seated bot with all its timers; thinkMs);
+                calibration.ts (playMatch) + calibrate.ts (`pnpm bots:calibrate`);
+                policy.test.ts
   socket.ts     room/game/queue event handlers; refreshes a seat's profile on every room:join
   test/         helpers.ts (harness: real server + real socket.io-client + ManualClock;
                 createHarness(roomOpts, appOpts): per-IP action limits OFF and cheap scrypt by
                 default since every client is 127.0.0.1; h.browser(token, headers) for
                 X-Forwarded-For;
                 h.queue() for queue clients, h.call(event, payload), h.browser(token?), h.named(name), h.account(name, password),
-                h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings/ranked/hardening
-                .int.test.ts
+                h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings/ranked/
+                hardening/bots .int.test.ts (bots: createHarness({}, {bots: {rng, names, count}}),
+                then await h.app.bots.ready)
 apps/client/src/
   main.ts (imports the self-hosted @fontsource fonts; no Google Fonts, licences in
                 public/fonts/), App.svelte (header chips, mute toggle, page switch, quiet
@@ -193,6 +212,21 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
 - **Screen readers:** Game.svelte has a polite live region (game start, the opponent's move as
   "square N", whose turn); the result card's heading takes focus when a game ends. Placements
   only: never announce which piece is oldest or about to vanish.
+- **Ladder bots (`apps/server/src/bots/`):** registered accounts (`is_bot`) with ordinary names
+  (no BOT tag, on the leaderboards) that the server seats itself, without a socket. A player
+  alone in one control's queue for 15 s gets the free bot closest to their rating
+  (`Matchmaker.onLonely` → `BotService` → `pairWithBot`): the client sees a normal
+  `queue:matched`, and the usual rated rule applies (logged-in player → rated; guest → casual).
+  Humans always pair with each other first. One game per bot. A `BotGame` watches the room
+  (`Room.watch`), reads `gameState()` (a bot knows the piece order, like a player remembering
+  it; it never reaches clients) and moves after a human think time (`thinkMs`, ≥ 250 ms, faster
+  on a low clock, rare long pauses that can flag in Bullet). The server clock flags bots as
+  usual; bots never resign. After a game: rematch request ~60%, else leave after 2.5–6 s; leave
+  30 s after asking if no rematch starts, or 5 s after the opponent left between games. Every
+  timer is cleared when the bot leaves or the room is removed (`onRoomRemoved`). Bot tokens are
+  random per start (old ones unlinked); the password hash is unusable. `TTT_BOTS=0` = off.
+  Strength (`BASE_STRENGTH`) is tuned with `pnpm bots:calibrate`: ~98% vs random, ~50% vs
+  greedy win/block, ~20% vs depth-7 minimax (no clocks).
 - **Quick match:** `queue:join {token, timeControl?}` / `queue:leave {}`; players are paired only
   within the same time control. The server sends `queue:status {queued, waiting}` (that control's
   count) to queued sockets and `queue:matched {roomId}` to both
@@ -217,7 +251,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (226 tests)
+pnpm test           # Vitest projects: shared + server (250 tests)
 pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
@@ -233,8 +267,9 @@ pnpm backup         # scripts/backup.mjs (also release/backup.mjs): VACUUM INTO 
 pnpm loadtest --url <url> --games 50   # scripts/loadtest.mjs: simulated games, move latency,
                     # errors, server RSS/CPU. Needs TTT_LOADTEST=1 on the server (lifts per-IP
                     # limits, adds /loadtest-stats; test only, never left on). DEPLOY.md "Load testing"
+pnpm bots:calibrate # ladder-bot policy vs random/greedy/minimax (no clocks), win rates
 pnpm selfplay       # scripts/selfplay.mjs: rule checker. Starts the built server on 127.0.0.1:3997
-                    # (TTT_LOADTEST=1, scratch DB), bots play ~320 games (all controls, link + queue,
+                    # (TTT_LOADTEST=1, TTT_BOTS=0, scratch DB), bots play ~320 games (all controls, link + queue,
                     # resign/rematch/flag/abandon, clock pressure, racing/illegal moves, API fuzz) and
                     # every room:state is checked against its own model of the rules. --games,
                     # --concurrency, --seed; --entry <bundle> runs a mutated copy (checker self-test).
@@ -381,3 +416,9 @@ picking Ranked gets the create-account dialog, a ranked room refuses a guest sea
 Account needed") until they create an account, a rated private game (516 / 484), "Not rated"
 with no moves, New game stays ranked, and a creator who logs out holds the game until they log
 back in.
+
+Ladder bots are built and verified in a browser on a dev server with a scratch DB: queueing
+alone in Rapid gave a bot ("LunaPlays") after 15 s, casual for a guest; the bot blocked, won on
+time, asked for a rematch (colours swapped, it opened as X) and later left; after adding a
+password, a rated Rapid game against another bot moved the ratings 500 → 484 / 516 and both
+showed on the leaderboard; `pnpm admin list` marks the 8 bots.

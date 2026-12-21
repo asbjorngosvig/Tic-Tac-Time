@@ -9,6 +9,7 @@ const { openSqliteStore } = await import('./store/sqliteStore.js');
 const { parseTrustProxy } = await import('./clientIp.js');
 const { resolveDbPath } = await import('./dbPath.js');
 const { parseTestClockMs } = await import('./testClock.js');
+const { parseBotsEnv, BOT_MATCH_AFTER_MS } = await import('./bots/config.js');
 
 const version = process.env.TTT_VERSION ?? 'dev';
 
@@ -58,8 +59,11 @@ if (!Number.isInteger(maxRooms) || maxRooms < 1) {
 const loadtest = process.env.TTT_LOADTEST === '1';
 // Test clock: overrides every room's start clock for slow (AI) playtesters. Never in production.
 const testClockMs = parseTestClockMs(process.env.TTT_TEST_CLOCK_MS);
+// Ladder bots in quick match: on unless TTT_BOTS=0.
+const bots = parseBotsEnv(process.env.TTT_BOTS);
 const store = openSqliteStore(dbPath);
 const app = createApp({
+  bots,
   staticDir,
   store,
   trustProxy,
@@ -85,6 +89,14 @@ console.log(
     `(node ${process.version}, static ${existsSync(staticDir) ? staticDir : `${staticDir} [missing: API only]`})`,
 );
 console.log(`Accounts and ratings: ${dbPath}`);
+if (app.bots) {
+  await app.bots.ready;
+  console.log(
+    `Ladder bots: ${app.bots.list().length} (quick match after ${BOT_MATCH_AFTER_MS / 1000} s alone; TTT_BOTS=0 turns them off)`,
+  );
+} else {
+  console.log('Ladder bots: off (TTT_BOTS=0)');
+}
 console.log(
   `Client IPs: ${trustProxy ? `X-Forwarded-For, ${trustProxy} trusted proxy hop(s)` : 'socket address (TRUST_PROXY off)'}; max rooms ${maxRooms}`,
 );

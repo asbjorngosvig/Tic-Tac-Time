@@ -20,6 +20,13 @@ export interface Store {
     password: PasswordHash;
     now: number;
   }): Promise<AccountRow | null>;
+  /**
+   * Registers a ladder bot: `is_bot` set, an unusable password hash, no token. Returns null if
+   * the name is taken.
+   */
+  createBotAccount(nickname: string, now: number): Promise<AccountRow | null>;
+  /** Every bot account, oldest first. */
+  botAccounts(): Promise<AccountRow[]>;
   password(accountId: number): Promise<PasswordHash | null>;
   setPassword(accountId: number, password: PasswordHash): Promise<void>;
   /** Links a token to an account, moving it off any account it was linked to before. */
@@ -75,6 +82,8 @@ export interface AccountRow {
   id: number;
   nickname: string;
   createdAt: number;
+  /** A ladder bot run by the server (`bots/`); nobody can log in as one. */
+  isBot: boolean;
 }
 
 /** scrypt output and its per-account random salt, both hex. */
