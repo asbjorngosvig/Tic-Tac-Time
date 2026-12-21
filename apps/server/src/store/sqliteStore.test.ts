@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ELO_START } from '@ttt/shared';
 import { DatabaseSync } from 'node:sqlite';
-import { openSqliteStore } from './sqliteStore.js';
+import { decodeHash, PasswordHasher } from '../password.js';
+import { TEST_SCRYPT } from '../test/helpers.js';
+import { BOT_PASSWORD, openSqliteStore } from './sqliteStore.js';
 import type { Store } from './store.js';
 
 let store: Store;
@@ -36,7 +38,7 @@ async function play(winnerId: number, loserId: number, w: number, l: number) {
 describe('SqliteStore accounts', () => {
   it('creates accounts and finds them by token and nickname (any case)', async () => {
     const a = await make('Alice');
-    expect(a).toEqual({ id: expect.any(Number), nickname: 'Alice', createdAt: 1000 });
+    expect(a).toEqual({ id: expect.any(Number), nickname: 'Alice', createdAt: 1000, isBot: false });
     expect((await store.accountByTokenHash('tok-Alice'))?.id).toBe(a?.id);
     expect((await store.accountByNickname('aLiCe'))?.id).toBe(a?.id);
     expect(await store.accountByTokenHash('nope')).toBeNull();
@@ -140,10 +142,31 @@ describe('SqliteStore file', () => {
         'password_hash',
         'password_salt',
         'created_at',
+        'is_bot',
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('SqliteStore bot accounts', () => {
+  it('creates bots with an unusable password and lists them', async () => {
+    const store = openSqliteStore(':memory:');
+    await store.createAccount({
+      nickname: 'Alice',
+      tokenHash: 'a',
+      password: { hash: 'h', salt: 's' },
+      now: 1,
+    });
+    const bot = await store.createBotAccount('Mikkel_92', 2);
+    expect(bot).toMatchObject({ nickname: 'Mikkel_92', isBot: true });
+    expect(await store.createBotAccount('alice', 3)).toBeNull();
+    expect((await store.botAccounts()).map((a) => a.nickname)).toEqual(['Mikkel_92']);
+    expect(await store.password(bot!.id)).toEqual(BOT_PASSWORD);
+    expect(decodeHash(BOT_PASSWORD.hash)).toBeNull();
+    expect(await new PasswordHasher(TEST_SCRYPT).verify('', BOT_PASSWORD)).toBe(false);
+    store.close();
   });
 });
 

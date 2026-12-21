@@ -12,6 +12,8 @@ export class RoomManager {
 
   /** Called after a room is created; the transport wires up broadcasting. */
   onRoomCreated: (room: Room) => void = () => {};
+  /** Called when a room is deleted (removed, swept or closed), after it is disposed. */
+  onRoomRemoved: (room: Room) => void = () => {};
 
   constructor(
     private readonly clock: Clock,
@@ -36,8 +38,11 @@ export class RoomManager {
   }
 
   remove(id: string): void {
-    this.rooms.get(id)?.dispose();
+    const room = this.rooms.get(id);
+    if (!room) return;
+    room.dispose();
     this.rooms.delete(id);
+    this.onRoomRemoved(room);
   }
 
   /** The room where `token` holds a seat in a countdown or running game, if any. */
@@ -65,6 +70,7 @@ export class RoomManager {
       if (room.isExpired(now)) {
         room.dispose();
         this.rooms.delete(id);
+        this.onRoomRemoved(room);
       }
     }
   }
@@ -78,7 +84,11 @@ export class RoomManager {
 
   close(): void {
     this.clock.clearTimeout(this.sweepTimer);
-    for (const room of this.rooms.values()) room.dispose();
+    const all = [...this.rooms.values()];
     this.rooms.clear();
+    for (const room of all) {
+      room.dispose();
+      this.onRoomRemoved(room);
+    }
   }
 }

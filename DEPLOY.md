@@ -63,7 +63,7 @@ so the peak is about **190 MB**: a 384 MB limit still leaves room. Don't go belo
 
 ### Configuration
 
-Two more optional environment variables, besides the ones in the table above:
+More optional environment variables, besides the ones in the table above:
 
 - **`TRUST_PROXY`**: behind a reverse proxy (Passenger, nginx, Caddy, Railway, Cloudflare),
   **set it to exactly the number of proxies in front of the app**: usually `1`, or `2` for two
@@ -73,6 +73,11 @@ Two more optional environment variables, besides the ones in the table above:
   IP. Leave it unset when players connect straight to Node.
 - **`TTT_MAX_ROOMS`**: most rooms at once (default `5000`). Past it, "Create a game" answers
   "the server is full" until old rooms expire. Quick-match pairings still get their room.
+- **`TTT_BOTS`**: ladder bots in quick match, **on by default**. A player who waits 15 s in a
+  queue with nobody to play gets a bot (a registered account the server plays itself; see the
+  README, "Ladder bots"). Set `TTT_BOTS=0` to turn them off; any value other than `0` or `1`
+  stops the server at startup. The startup log says `Ladder bots: 8 …` or `Ladder bots: off`.
+  Bots cost almost nothing (a few timers per game, no extra process or socket).
 - **`TTT_LOADTEST=1`**: load-test mode, for a load test only and **never left on**: see
   [Load testing](#load-testing).
 

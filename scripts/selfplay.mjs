@@ -31,7 +31,8 @@ const HELP = `Usage: pnpm selfplay [options]
   --concurrency <n>    rooms playing at once (default 10)
   --abandons <n>       extra rapid games where a player disconnects for good (default 3, ~35 s each)
   --port <n>           port for the local server (default 3997; the next free one is used)
-  --url <url>          use an already running LOCAL server instead (needs TTT_LOADTEST=1)
+  --url <url>          use an already running LOCAL server instead (needs TTT_LOADTEST=1 and
+                       TTT_BOTS=0)
   --tolerance <ms>     how late a flag or forfeit may be called (default 150)
   --seed <n>           seed for the bots' choices (timing still varies)
   --build              run \`pnpm build\` first (also done when apps/server/dist is missing)
@@ -1437,7 +1438,15 @@ async function startServer() {
   const log = createWriteStream(serverLog);
   server = spawn(process.execPath, [entry, '--port', String(port)], {
     cwd: ROOT,
-    env: { ...process.env, TTT_LOADTEST: '1', TTT_DB_PATH: dbPath, HOST: '127.0.0.1', PORT: '' },
+    env: {
+      ...process.env,
+      TTT_LOADTEST: '1',
+      // Its model expects only its own players in the queue: ladder bots off.
+      TTT_BOTS: '0',
+      TTT_DB_PATH: dbPath,
+      HOST: '127.0.0.1',
+      PORT: '',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.pipe(log);

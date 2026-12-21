@@ -5,7 +5,9 @@ import {
   type TimeControlId,
 } from '@ttt/shared';
 import type { Clock, TimerHandle } from './clock.js';
+import type { Room } from './room.js';
 import type { RoomManager } from './roomManager.js';
+import { BOT_MATCH_AFTER_MS, BOT_RETRY_MS } from './bots/config.js';
 
 export { MATCH_JOIN_DEADLINE_MS };
 /** After the deadline, how often to look again at a room that is still counting down. */
@@ -41,6 +43,11 @@ export interface MatchedPlayer {
  *
  * A player who meanwhile sat down in a live game elsewhere (same token, another tab) is never
  * paired: they are dropped from the queue at pairing time and `onDropped` fires.
+ *
+ * Ladder bots: when `onLonely` is set, a player who has waited `BOT_MATCH_AFTER_MS` in one
+ * control's queue (moving to another control starts over) is reported to it, and again every
+ * `BOT_RETRY_MS` while they keep waiting. The bot service answers with `pairWithBot`. Humans
+ * always pair with each other first: two humans in a queue are matched at once.
  */
 export class Matchmaker {
   /** control → token → member ids. A Map keeps insertion order, which is the FIFO. */
@@ -59,7 +66,15 @@ export class Matchmaker {
   /** Called for a player removed from `tc`'s queue at pairing time because they are in a live game. */
   onDropped: (player: MatchedPlayer, tc: TimeControlId) => void = () => {};
 
+  /**
+   * Called when `token` has waited long enough in `tc` with nobody to play (see the class
+   * comment). Null = no bots: nothing is scheduled.
+   */
+  onLonely: ((token: string, tc: TimeControlId) => void) | null = null;
+
   private deadlines = new Set<TimerHandle>();
+  /** token → its "waited long enough" timer for the queue it is in. */
+  private lonely = new Map<string, TimerHandle>();
 
   constructor(
     private readonly rooms: RoomManager,
@@ -119,6 +134,8 @@ export class Matchmaker {
     }
 
     const q = this.queue(tc);
+    // New to this control's queue (or moved here): the wait for a bot starts now.
+    if (!q.has(token)) this.armLonely(token, tc, BOT_MATCH_AFTER_MS);
     set = q.get(token) ?? set ?? new Set();
     q.set(token, set);
     set.add(member);
@@ -143,14 +160,66 @@ export class Matchmaker {
     const q = this.queue(entry.tc);
     const set = q.get(entry.token);
     set?.delete(member);
-    if (set && set.size === 0) q.delete(entry.token);
+    if (set && set.size === 0) {
+      q.delete(entry.token);
+      this.clearLonely(entry.token);
+    }
     return true;
+  }
+
+  private armLonely(token: string, tc: TimeControlId, ms: number): void {
+    this.clearLonely(token);
+    if (!this.onLonely) return;
+    const timer = this.clock.setTimeout(() => {
+      this.lonely.delete(token);
+      if (!this.queue(tc).has(token)) return;
+      this.onLonely?.(token, tc);
+      // Still waiting (no bot free, or the bot service is still deciding): ask again later.
+      if (this.queue(tc).has(token) && !this.lonely.has(token)) {
+        this.armLonely(token, tc, BOT_RETRY_MS);
+      }
+    }, ms);
+    this.lonely.set(token, timer);
+  }
+
+  private clearLonely(token: string): void {
+    this.clock.clearTimeout(this.lonely.get(token));
+    this.lonely.delete(token);
+  }
+
+  /**
+   * Pairs a waiting player with a server-run bot (seat p2, claimed by `botToken`), like `pair`
+   * does for two humans: same room kind, join deadline and `onMatched` (with no members for the
+   * bot). Returns null, changing nothing, if `token` is no longer waiting in `tc`; a player now
+   * seated in a live game is dropped (`onDropped`).
+   */
+  pairWithBot(token: string, tc: TimeControlId, botToken: string): Room | null {
+    const q = this.queue(tc);
+    const set = q.get(token);
+    if (!set) return null;
+    q.delete(token);
+    this.clearLonely(token);
+    for (const m of set) this.memberEntry.delete(m);
+    const player = { token, members: [...set] };
+    if (this.rooms.liveRoomOf(token)) {
+      this.onDropped(player, tc);
+      this.onChange(tc);
+      return null;
+    }
+    const room = this.rooms.create(tc, true);
+    room.claim(token);
+    room.claim(botToken);
+    this.onMatched({ roomId: room.id, players: [player, { token: botToken, members: [] }] });
+    this.scheduleDeadline(room.id, this.joinDeadlineMs);
+    this.onChange(tc);
+    return room;
   }
 
   private take(tc: TimeControlId): MatchedPlayer {
     const q = this.queue(tc);
     const [token, set] = q.entries().next().value as [string, Set<string>];
     q.delete(token);
+    this.clearLonely(token);
     for (const m of set) this.memberEntry.delete(m);
     return { token, members: [...set] };
   }
@@ -160,6 +229,7 @@ export class Matchmaker {
     for (const [token, set] of [...this.queue(tc)]) {
       if (!this.rooms.liveRoomOf(token)) continue;
       this.queue(tc).delete(token);
+      this.clearLonely(token);
       for (const m of set) this.memberEntry.delete(m);
       this.onDropped({ token, members: [...set] }, tc);
     }
@@ -214,6 +284,8 @@ export class Matchmaker {
   close(): void {
     for (const t of this.deadlines) this.clock.clearTimeout(t);
     this.deadlines.clear();
+    for (const t of this.lonely.values()) this.clock.clearTimeout(t);
+    this.lonely.clear();
     for (const q of this.queues.values()) q.clear();
     this.memberEntry.clear();
   }

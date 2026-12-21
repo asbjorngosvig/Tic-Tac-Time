@@ -109,6 +109,8 @@ export class Room {
    * left this room but is still on the site isn't away: no forfeit countdown.
    */
   isOnline: (token: string) => boolean = () => false;
+  /** Extra change listeners (ladder bots); see `watch`. */
+  private watchers = new Set<() => void>();
 
   constructor(
     readonly id: string,
@@ -430,6 +432,29 @@ export class Room {
   private changed(): void {
     this.seq += 1;
     this.onChange();
+    for (const fn of [...this.watchers]) fn();
+  }
+
+  /**
+   * Calls `fn` after every public state change (after `onChange`). Returns the unsubscribe
+   * function. Used by the server's ladder bots, which sit in a seat without a socket.
+   */
+  watch(fn: () => void): () => void {
+    this.watchers.add(fn);
+    return () => this.watchers.delete(fn);
+  }
+
+  /**
+   * The current game with its piece order, for server-side players (ladder bots) only. Never
+   * send this to clients: they get `snapshot()`, which hides which piece is oldest.
+   */
+  gameState(): Readonly<GameState> | null {
+    return this.game;
+  }
+
+  /** The mark `seat` plays in the current (or next) game. */
+  markOfSeat(seat: Seat): Mark {
+    return this.markOf[seat];
   }
 
   /** True when the room can be deleted. A running game is never expired (timers will end it). */
@@ -449,6 +474,7 @@ export class Room {
     for (const seat of SEATS) this.clock.clearTimeout(this.seats[seat]?.forfeitTimer);
     this.onChange = () => {};
     this.onGameEnded = () => {};
+    this.watchers.clear();
   }
 
   snapshot(): Snapshot {

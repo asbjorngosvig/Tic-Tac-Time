@@ -5,7 +5,8 @@ export const ADMIN_USAGE = `Tic Tac Time admin: moderate registered names in the
 
 Usage: admin <command> [args] [--db <path>]
 
-  list [prefix]          registered names (starting with prefix, any case)
+  list [prefix]          registered names (starting with prefix, any case); ladder bots are
+                         marked "bot"
   rename <old> <new>     rename an account (the new name must follow the name rules)
   delete <name> --yes    delete an account, its ratings and its rated games (opponents keep
                          their rating; their game counts are recounted without those games)
@@ -43,10 +44,15 @@ export async function runAdmin(args: string[], store: Store, io: AdminIo): Promi
       const rows = await store.listAccounts(rest[0] ?? '');
       for (const a of rows) {
         io.out(
-          `${a.nickname.padEnd(16)}  id ${a.id}  since ${new Date(a.createdAt).toISOString().slice(0, 10)}`,
+          `${a.nickname.padEnd(16)}  id ${a.id}  since ${new Date(a.createdAt).toISOString().slice(0, 10)}` +
+            (a.isBot ? '  bot' : ''),
         );
       }
-      io.out(`${rows.length} account${rows.length === 1 ? '' : 's'}`);
+      const bots = rows.filter((a) => a.isBot).length;
+      io.out(
+        `${rows.length} account${rows.length === 1 ? '' : 's'}` +
+          (bots ? ` (${bots} bot${bots === 1 ? '' : 's'})` : ''),
+      );
       return 0;
     }
     case 'rename': {

@@ -147,7 +147,15 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // v5: ladder bots (`bots/`). A bot account's password hash is BOT_PASSWORD, which never
+  // decodes as a hash, so nobody can log in as a bot; the server links its own random token.
+  `
+  ALTER TABLE accounts ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
+
+/** The password hash stored for bot accounts: not a valid hash, so every login attempt fails. */
+export const BOT_PASSWORD = { hash: '!bot', salt: '' };
 
 // Loaded with require() when first used, not with a static import: a bundler would hoist a static
 // import to the top of the bundle, and node:sqlite would print its ExperimentalWarning before
@@ -168,6 +176,7 @@ const toAccount = (r: Row): AccountRow => ({
   id: Number(r.id),
   nickname: String(r.nickname),
   createdAt: Number(r.created_at),
+  isBot: Number(r.is_bot) === 1,
 });
 
 const toRating = (r: Row): RatingRow => ({
@@ -229,6 +238,12 @@ export function openSqliteStore(path: string): Store {
       `INSERT INTO accounts (nickname, nickname_key, password_hash, password_salt, created_at)
        VALUES (?, ?, ?, ?, ?)`,
     ),
+    insertBot: q(
+      `INSERT INTO accounts
+         (nickname, nickname_key, password_hash, password_salt, created_at, is_bot)
+       VALUES (?, ?, ?, ?, ?, 1)`,
+    ),
+    bots: q('SELECT * FROM accounts WHERE is_bot = 1 ORDER BY id'),
     password: q('SELECT password_hash, password_salt FROM accounts WHERE id = ?'),
     setPassword: q('UPDATE accounts SET password_hash = ?, password_salt = ? WHERE id = ?'),
     unlinkToken: q('DELETE FROM account_tokens WHERE token_hash = ?'),
@@ -344,6 +359,22 @@ export function openSqliteStore(path: string): Store {
         throw err;
       }
     },
+    createBotAccount: async (nickname, now) => {
+      try {
+        const res = s.insertBot.run(
+          nickname,
+          nicknameKey(nickname),
+          BOT_PASSWORD.hash,
+          BOT_PASSWORD.salt,
+          now,
+        );
+        return toAccount(s.accountById.get(Number(res.lastInsertRowid)) as Row);
+      } catch (err) {
+        if (isUniqueViolation(err)) return null;
+        throw err;
+      }
+    },
+    botAccounts: async () => s.bots.all().map(toAccount),
     password: async (id) => {
       const r = s.password.get(id);
       return r ? { hash: String(r.password_hash), salt: String(r.password_salt) } : null;

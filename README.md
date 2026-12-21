@@ -77,7 +77,9 @@ Environment: `PORT` (default 3000), `HOST` (default `0.0.0.0`), `STATIC_DIR` (de
 `apps/client/dist`), `TTT_DB_PATH` (SQLite file for accounts and ratings, default
 `~/ttt-data/ttt.sqlite`; the folder is created on start), `TRUST_PROXY` (set to `1`, or the
 number of proxies, behind a reverse proxy so per-IP rate limits read `X-Forwarded-For`; off by
-default), `TTT_MAX_ROOMS` (default 5000; `room:create` then answers `SERVER_BUSY`). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
+default), `TTT_MAX_ROOMS` (default 5000; `room:create` then answers `SERVER_BUSY`), `TTT_BOTS`
+(ladder bots in quick match; on by default, `0` turns them off, see
+[Ladder bots](#ladder-bots)). `GET /healthz` returns `ok`. Rooms are kept in memory, so run one instance
 (or add sticky sessions + a shared store before scaling out).
 
 To deploy, `pnpm release` builds a self-contained `release/` folder (start it with
@@ -90,6 +92,7 @@ with Caddy for HTTPS and further websites, `deploy/update.sh` for updates, daily
 ```bash
 pnpm backup       # dated copy of TTT_DB_PATH in TTT_BACKUP_DIR (default ~/ttt-backups), keeps 14
 pnpm loadtest --url <url> --games 50   # simulated games; server needs TTT_LOADTEST=1 (DEPLOY.md)
+pnpm bots:calibrate [games]   # ladder-bot move policy vs random / greedy / minimax, win rates
 ```
 
 The privacy page (`/privacy`, linked in the footer) lists what is stored. Before launch, set
@@ -142,6 +145,34 @@ the rights to; the chess sites' own sound files are not bundled.
   (outside a running game), or after 10 min with no activity.
 - **Matchmaking-ready.** `RoomManager` is transport-agnostic. A quick-match queue only needs to
   pair two sockets, call `rooms.create()`, and send both players the room id.
+
+## Ladder bots
+
+So a quick match always finds a game, the server runs a few **ladder bots**: registered accounts
+with ordinary-looking names (no BOT tag) that it seats itself, without a socket
+(`apps/server/src/bots/`).
+
+- **When.** Someone who has waited **15 s** in one time control's queue with no human to pair
+  with gets a bot (switching control starts the wait over). Two humans are always paired with
+  each other first. The bot comes through the normal quick-match path, so the player sees an
+  ordinary `queue:matched` and room.
+- **Who.** About 8 bots, created on startup if missing (a name a human already registered is
+  skipped). Each plays one game at a time; the free bot whose rating is closest to the player's
+  is picked (500 for a guest). Nobody can log in as a bot: its password hash is unusable, and the
+  server links a fresh random token to it on every start.
+- **Rated like anyone.** A bot game is rated when the player is logged in (two different
+  accounts in a matched room), casual for a guest. Bots are on the leaderboards.
+- **Strength.** Around a 400–600 player: it usually takes a win and blocks an immediate loss, but
+  now and then misses one or plays a random move, and the bots differ a little.
+  `pnpm bots:calibrate` plays the move policy against reference players without clocks:
+  it beats a random mover about 98% of the time, splits about 50/50 with a greedy win/block
+  player, and wins only about 20% against a depth-7 minimax search.
+- **Like a person at the board.** Think times are human (roughly 0.5–3.5 s, quicker on a low
+  clock, now and then a long pause that can lose on time in Bullet); never instant. The server
+  clock flags a bot like anyone else. After a game a bot asks for a rematch about 60% of the
+  time, otherwise it leaves after a few seconds; it never resigns. A bot knows its own piece
+  order (as a player remembers it); the server still never sends placement order to clients.
+- **Ops.** `TTT_BOTS=0` turns bots off. `pnpm admin list` marks bot accounts with `bot`.
 
 ## Accounts and ratings
 
