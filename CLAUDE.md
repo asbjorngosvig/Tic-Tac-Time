@@ -414,8 +414,9 @@ bundle runs without node_modules and creates the DB at the default path. Out of 
 Casual / Ranked link games are built and verified in a browser (phone and desktop): a guest
 picking Ranked gets the create-account dialog, a ranked room refuses a guest seat ("Play Annie ·
 Account needed") until they create an account, a rated private game (516 / 484), "Not rated"
-with no moves, New game stays ranked, and a creator who logs out holds the game until they log
-back in.
+with no moves, and a creator who logs out holds the game until they log back in. "New game" on
+the result card joins quick match in that game's time control (no separate "Find a new
+opponent" link).
 
 Ladder bots are built and verified in a browser on a dev server with a scratch DB: queueing
 alone in Rapid gave a bot ("LunaPlays") after 15 s, casual for a guest; the bot blocked, won on

@@ -20,13 +20,7 @@
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import { player } from '../lib/account.svelte';
   import { queue } from '../lib/queue.svelte';
-  import {
-    CREATE_ERROR_TEXT,
-    CreateRoomError,
-    backToLiveGame,
-    createRoom,
-    room,
-  } from '../lib/room.svelte';
+  import { room } from '../lib/room.svelte';
   import { router } from '../lib/router.svelte';
   import { timeControlPref } from '../lib/timeControl.svelte';
 
@@ -84,29 +78,11 @@
     }
   });
 
-  /** "New game" on the result card: a fresh room with this game's control, straight in. */
-  let creating = false;
-  async function newGame(): Promise<void> {
-    if (creating || !s) return;
-    const timeControl = s.timeControl;
-    // Same control, and ranked again if this one was (while logged in).
-    const ranked = s.ranked && !!player.session?.registered;
-    if (!(await player.requireName())) return;
-    creating = true;
-    try {
-      timeControlPref.value = timeControl;
-      router.go(`/game/${await createRoom(timeControl, ranked)}`);
-    } catch (err) {
-      // Seated in another live game: go back to it rather than forfeit it.
-      if (err instanceof CreateRoomError && err.inGame) {
-        backToLiveGame(err.inGame);
-        return;
-      }
-      const code = err instanceof CreateRoomError ? err.code : null;
-      room.flash((code && CREATE_ERROR_TEXT[code]) ?? "Couldn't create a game. Try again.");
-    } finally {
-      creating = false;
-    }
+  /** New game = quick match in this game's time control (the same as Find opponent). */
+  function newGame(): void {
+    if (!s) return;
+    timeControlPref.value = s.timeControl;
+    router.go('/play');
   }
 
   function runningSince(mark: Mark): number | null {
@@ -301,7 +277,7 @@
               O: s.players.O.profile?.name ?? null,
             }}
             onRematch={() => void room.rematch()}
-            onNewGame={() => void newGame()}
+            onNewGame={newGame}
           />
         {/if}
         {#if room.notice}

@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { router } from '../lib/router.svelte';
-  import PixelArrow from './PixelArrow.svelte';
   import {
     END_REASON_TEXT,
     type GameResult,
@@ -128,10 +126,6 @@
       {/if}
       <button class="btn" onclick={onNewGame}>New game</button>
     </div>
-    <!-- Shown to spectators too on purpose: watching a game is a natural moment to want one. -->
-    <a class="find" href="/play" onclick={router.link}
-      ><PixelArrow /><span>Find a new opponent</span></a
-    >
     {#if isPlayer && theyAsked && !iAsked}
       <p class="hint">{them} wants a rematch. Colours swap.</p>
     {:else if isPlayer && !opponentConnected}
@@ -209,18 +203,6 @@
   .actions .btn {
     flex: 1 1 auto;
     padding-inline: 0.7rem;
-  }
-
-  .find {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-top: 0.9rem;
-    font-family: var(--font-pixel);
-    font-size: 0.75rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    text-underline-offset: 4px;
   }
 
   .hint {
