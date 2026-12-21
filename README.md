@@ -156,7 +156,7 @@ with ordinary-looking names (no BOT tag) that it seats itself, without a socket
   with gets a bot (switching control starts the wait over). Two humans are always paired with
   each other first. The bot comes through the normal quick-match path, so the player sees an
   ordinary `queue:matched` and room.
-- **Who.** About 8 bots, created on startup if missing (a name a human already registered is
+- **Who.** 6 bots (names in `apps/server/src/bots/config.ts`), created on startup if missing (a name a human already registered is
   skipped). Each plays one game at a time; the free bot whose rating is closest to the player's
   is picked (500 for a guest). Nobody can log in as a bot: its password hash is unusable, and the
   server links a fresh random token to it on every start.

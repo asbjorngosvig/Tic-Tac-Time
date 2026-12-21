@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PublicProfile, Snapshot } from '@ttt/shared';
 import { MIN_THINK_MS, type BotServiceOptions } from '../bots/botService.js';
-import { BOT_MATCH_AFTER_MS, BOT_RETRY_MS } from '../bots/config.js';
+import { BOT_COUNT, BOT_MATCH_AFTER_MS, BOT_RETRY_MS } from '../bots/config.js';
 import { seededRng } from '../bots/policy.js';
 import { MATCH_JOIN_DEADLINE_MS } from '../matchmaker.js';
 import type { RoomOptions } from '../room.js';
@@ -64,7 +64,7 @@ async function profile(nickname: string): Promise<PublicProfile> {
 describe('ladder bots', () => {
   it('creates registered bot accounts nobody can log in to', async () => {
     await harness();
-    expect(bots()).toHaveLength(8);
+    expect(bots()).toHaveLength(BOT_COUNT);
     const name = bots()[0]!.nickname;
     expect((await profile(name)).nickname).toBe(name);
     const b = await h.browser();

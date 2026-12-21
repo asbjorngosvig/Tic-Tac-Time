@@ -104,7 +104,7 @@ apps/server/src/
                 deadline → onNoShow + room removed. onLonely(token, tc) after BOT_MATCH_AFTER_MS
                 (15 s) alone in one control's queue, then every BOT_RETRY_MS (3 s) while waiting;
                 pairWithBot(token, tc, botToken) → a matched room like pair(). No Socket.IO
-  bots/         ladder bots (see Architecture): config.ts (BOT_NAMES, BOT_COUNT 8, per-bot
+  bots/         ladder bots (see Architecture): config.ts (BOT_NAMES, BOT_COUNT 6, per-bot
                 strength factors, BOT_MATCH_AFTER_MS, BOT_REMATCH_CHANCE, parseBotsEnv);
                 policy.ts (pure: Pos/play/winningMoves/safeMoves, chooseMove with BotStrength,
                 BASE_STRENGTH, reference players random/greedy/minimax, seededRng);
@@ -252,7 +252,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (250 tests)
+pnpm test           # Vitest projects: shared + server (251 tests)
 pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
@@ -423,4 +423,5 @@ Ladder bots are built and verified in a browser on a dev server with a scratch D
 alone in Rapid gave a bot ("LunaPlays") after 15 s, casual for a guest; the bot blocked, won on
 time, asked for a rematch (colours swapped, it opened as X) and later left; after adding a
 password, a rated Rapid game against another bot moved the ratings 500 → 484 / 516 and both
-showed on the leaderboard; `pnpm admin list` marks the 8 bots.
+showed on the leaderboard; `pnpm admin list` marks the bots. The bots were later renamed to the owner's names
+(BillyTheButcher9, Tractor65, lowmastaplaya, lowbob99, YellowSupercar, SM-65B-Atlas; 6 bots).

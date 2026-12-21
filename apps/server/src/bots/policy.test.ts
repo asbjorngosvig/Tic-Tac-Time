@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { TIME_CONTROLS, applyMove, createGame, type GameState } from '@ttt/shared';
+import {
+  TIME_CONTROLS,
+  applyMove,
+  createGame,
+  nicknameKey,
+  nicknameProblem,
+  type GameState,
+} from '@ttt/shared';
 import { thinkMs, MIN_THINK_MS } from './botService.js';
 import { playMatch } from './calibration.js';
-import { parseBotsEnv } from './config.js';
+import { BOT_COUNT, BOT_NAMES, parseBotsEnv } from './config.js';
 import {
   BASE_STRENGTH,
   chooseMove,
@@ -148,5 +155,13 @@ describe('TTT_BOTS', () => {
     expect(parseBotsEnv('0')).toBe(false);
     expect(parseBotsEnv(' 0 ')).toBe(false);
     expect(() => parseBotsEnv('off')).toThrow(/TTT_BOTS/);
+  });
+});
+
+describe('bot names', () => {
+  it('are enough for BOT_COUNT, unique, and all pass the name rules', () => {
+    expect(BOT_NAMES.length).toBeGreaterThanOrEqual(BOT_COUNT);
+    expect(new Set(BOT_NAMES.map(nicknameKey)).size).toBe(BOT_NAMES.length);
+    for (const name of BOT_NAMES) expect(nicknameProblem(name), name).toBeNull();
   });
 });
