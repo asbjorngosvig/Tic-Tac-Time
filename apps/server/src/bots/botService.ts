@@ -35,9 +35,9 @@ interface Bot {
 /** Never answer faster than this: a human needs a moment too. */
 export const MIN_THINK_MS = 250;
 /** Typical think time per control, before the clock is taken into account. */
-const BASE_THINK_MS: Record<TimeControlId, number> = { bullet: 900, standard: 1400, rapid: 2400 };
+const BASE_THINK_MS: Record<TimeControlId, number> = { bullet: 1100, standard: 1800, rapid: 3000 };
 /** Per move: a long hesitation that ignores the clock (can lose on time in Bullet). */
-const HESITATE_CHANCE = 0.04;
+const HESITATE_CHANCE = 0.06;
 /** Below this, a bot hurries. */
 const LOW_CLOCK_MS = 3_000;
 /** After asking for a rematch, a bot waits this long for the opponent before leaving. */

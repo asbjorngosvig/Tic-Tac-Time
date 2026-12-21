@@ -162,12 +162,13 @@ with ordinary-looking names (no BOT tag) that it seats itself, without a socket
   server links a fresh random token to it on every start.
 - **Rated like anyone.** A bot game is rated when the player is logged in (two different
   accounts in a matched room), casual for a guest. Bots are on the leaderboards.
-- **Strength.** Around a 400–600 player: it usually takes a win and blocks an immediate loss, but
-  now and then misses one or plays a random move, and the bots differ a little.
+- **Strength.** Around a 400–600 player: it mostly takes a win and blocks an immediate loss, but
+  often enough misses one, plans poorly or plays a random move, and the bots differ a little.
   `pnpm bots:calibrate` plays the move policy against reference players without clocks:
-  it beats a random mover about 98% of the time, splits about 50/50 with a greedy win/block
-  player, and wins only about 20% against a depth-7 minimax search.
-- **Like a person at the board.** Think times are human (roughly 0.5–3.5 s, quicker on a low
+  it beats a random mover about 93% of the time, wins about 26% against a greedy win/block
+  player, and about 6% against a depth-7 minimax search. Tune `BASE_STRENGTH` in
+  `apps/server/src/bots/policy.ts`.
+- **Like a person at the board.** Think times are human (roughly 0.6–4.5 s, quicker on a low
   clock, now and then a long pause that can lose on time in Bullet); never instant. The server
   clock flags a bot like anyone else. After a game a bot asks for a rematch about 60% of the
   time, otherwise it leaves after a few seconds; it never resigns. A bot knows its own piece

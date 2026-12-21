@@ -92,11 +92,11 @@ describe('bot move policy', () => {
     for (const p of withWin)
       if (winningMoves(p).includes(chooseMove(p, BASE_STRENGTH, rng))) took++;
     const rate = took / withWin.length;
-    expect(rate).toBeGreaterThan(0.85);
-    expect(rate).toBeLessThan(1);
+    expect(rate).toBeGreaterThan(0.7);
+    expect(rate).toBeLessThan(0.95);
   });
 
-  it('usually blocks an immediate loss', () => {
+  it('blocks an immediate loss more often than not', () => {
     const rng = seededRng(17);
     const threatened = randomPositions(5000, 21).filter((p) => {
       const safe = safeMoves(p);
@@ -106,16 +106,17 @@ describe('bot move policy', () => {
     let safe = 0;
     for (const p of threatened)
       if (safeMoves(p).includes(chooseMove(p, BASE_STRENGTH, rng))) safe++;
-    expect(safe / threatened.length).toBeGreaterThan(0.85);
+    expect(safe / threatened.length).toBeGreaterThan(0.6);
+    expect(safe / threatened.length).toBeLessThan(0.9);
   });
 
-  it('calibration: beats random, about even with greedy, loses to minimax', () => {
+  it('calibration: beats random, loses most games to greedy and to minimax', () => {
     const bot = (p: Pos, r: () => number) => chooseMove(p, BASE_STRENGTH, r);
     const vsRandom = playMatch(bot, randomMove, 400, 42);
-    expect(vsRandom.a / vsRandom.games).toBeGreaterThan(0.9);
+    expect(vsRandom.a / vsRandom.games).toBeGreaterThan(0.85);
     const vsGreedy = playMatch(bot, greedyMove, 1000, 42);
-    expect(vsGreedy.a / vsGreedy.games).toBeGreaterThan(0.4);
-    expect(vsGreedy.a / vsGreedy.games).toBeLessThan(0.6);
+    expect(vsGreedy.a / vsGreedy.games).toBeGreaterThan(0.18);
+    expect(vsGreedy.a / vsGreedy.games).toBeLessThan(0.35);
     const vsMinimax = playMatch(bot, (p, r) => minimaxMove(p, r, 5), 60, 42);
     expect(vsMinimax.b / vsMinimax.games).toBeGreaterThan(0.6);
   });

@@ -86,14 +86,15 @@ export interface BotStrength {
 }
 
 /**
- * Tuned with `pnpm bots:calibrate` (calibrate.ts) to beat a random mover most of the time, lose
- * most games to a minimax search, and split about evenly with a greedy win/block player.
+ * Tuned with `pnpm bots:calibrate` (calibrate.ts) to beat a random mover most of the time and
+ * lose most games to a greedy win/block player (~26%) and to a minimax search. The first tuning
+ * (about 50/50 with greedy) played too well for a 400–600 ladder, by the owner's playtesting.
  */
 export const BASE_STRENGTH: BotStrength = {
-  random: 0.025,
-  takeWin: 0.96,
-  avoidLoss: 0.95,
-  plan: 0.85,
+  random: 0.08,
+  takeWin: 0.85,
+  avoidLoss: 0.72,
+  plan: 0.5,
 };
 
 /** `BASE_STRENGTH` with every error rate scaled by `factor` (> 1 = weaker), clamped to 0–1. */
