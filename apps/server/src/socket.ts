@@ -5,6 +5,7 @@ import {
   joinRoomSchema,
   moveSchema,
   pingSchema,
+  setRankedSchema,
   setTimeControlSchema,
   queueJoinSchema,
   tokenOnlySchema,
@@ -56,6 +57,9 @@ export function attachSocketHandlers(
   opts: SocketOptions,
 ): void {
   const { limits } = opts;
+  /** The token's logged-in account, or null for a guest. */
+  const accountIdOf = async (token: string): Promise<number | null> =>
+    (await players.identify(token, 'standard'))?.accountId ?? null;
 
   /**
    * Which session tokens have a socket connected (any page). A seated player counts as present
@@ -184,10 +188,13 @@ export function attachSocketHandlers(
 
     socket.on(
       'room:create',
-      handler(createRoomSchema, ({ timeControl, token }) => {
+      handler(createRoomSchema, async ({ timeControl, token, ranked }) => {
         // One live game per player, like `queue:join`: a new room would forfeit the old game.
         const live = token ? rooms.liveRoomOf(token) : undefined;
         if (live) return { ok: false as const, error: 'IN_GAME' as const, roomId: live.id };
+        if (ranked && !(token && (await accountIdOf(token)) !== null)) {
+          return { ok: false as const, error: 'ACCOUNT_REQUIRED' as const };
+        }
         if (!limits.roomCreate.take(ip)) {
           return { ok: false as const, error: 'RATE_LIMITED' as const };
         }
@@ -195,15 +202,30 @@ export function attachSocketHandlers(
         if (rooms.size >= opts.maxRooms) {
           return { ok: false as const, error: 'SERVER_BUSY' as const };
         }
-        return { ok: true as const, roomId: rooms.create(timeControl).id };
+        const room = rooms.create(timeControl);
+        if (ranked) room.setRanked('p1', true);
+        return { ok: true as const, roomId: room.id };
       }),
     );
 
     socket.on(
       'room:join',
-      handler(joinRoomSchema, ({ roomId, token, watch }) => {
-        const room = rooms.get(roomId);
+      handler(joinRoomSchema, async ({ roomId, token, watch }) => {
+        let room = rooms.get(roomId);
         if (!room) return { ok: false as const, error: 'ROOM_NOT_FOUND' as const };
+        // Ranked: a new player takes a seat only with an account, and not the opponent's.
+        const free = room.freeSeat;
+        if (room.ranked && watch !== true && free && !room.holdsSeat(token)) {
+          const mine = await accountIdOf(token);
+          if (mine === null) return { ok: false as const, error: 'ACCOUNT_REQUIRED' as const };
+          const otherToken = room.tokenOf(free === 'p1' ? 'p2' : 'p1');
+          if (otherToken && (await accountIdOf(otherToken)) === mine) {
+            return { ok: false as const, error: 'SAME_ACCOUNT' as const };
+          }
+          room = rooms.get(roomId);
+          if (!room) return { ok: false as const, error: 'ROOM_NOT_FOUND' as const };
+          if (socket.disconnected) return { ok: false as const, error: 'NOT_IN_ROOM' as const };
+        }
         leaveQueue();
         leaveCurrent();
         const role = room.claim(token, watch === true);
@@ -229,6 +251,22 @@ export function attachSocketHandlers(
           return res;
         }),
       ),
+    );
+
+    socket.on(
+      'room:ranked',
+      handler(setRankedSchema, async ({ ranked }) => {
+        const room = currentRoom();
+        const token = room?.tokenOf('p1');
+        // Switching to ranked needs the creator to have an account (checked before the lock, so
+        // a stranger still gets LOCKED below).
+        if (ranked && room && token && socket.data.role === 'p1') {
+          if ((await accountIdOf(token)) === null) {
+            return { ok: false as const, error: 'ACCOUNT_REQUIRED' as const };
+          }
+        }
+        return asPlayer((r, seat) => r.setRanked(seat, ranked));
+      }),
     );
 
     socket.on(

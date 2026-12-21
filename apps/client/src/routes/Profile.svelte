@@ -149,8 +149,8 @@
   {:else}
     {#if registered}
       <p class="done" role="status">
-        Account created. {player.session.name} is yours now, and quick matches against other players with
-        an account are rated.
+        Account created. {player.session.name} is yours now, and you can play rated games against other
+        players with an account.
       </p>
     {/if}
     {#key player.session.name}

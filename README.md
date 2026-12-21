@@ -165,11 +165,14 @@ the rights to; the chess sites' own sound files are not bundled.
   5 a minute per name and 20 a minute per IP (`RATE_LIMITED`). Log out unlinks this browser and goes
   back to picking a name. Changing the password (with the old one) logs out every other browser;
   their open pages get `session:ended` and ask to log in again.
-- **What's rated.** Only quick-match games between two **different** registered, logged-in
-  players, including rematches in the matched room (decided when each game starts). If either
-  player's name has no password, the game is casual for both
-  (the `/play` page says so). Link games are always casual, so ratings can't be farmed with a
-  friend. Wins by line, timeout, resignation and abandonment all count; a game that never
+- **What's rated.** Quick-match games and **ranked** link games between two **different**
+  registered, logged-in players, including rematches in the same room (decided when each game
+  starts). In quick match, if either player is a guest the game is casual for both (the `/play`
+  page says so). A link game is **casual** unless its creator picks **Ranked** (next to the time
+  control, on the front page or in the invite panel until someone joins; needs an account). In a
+  ranked room a guest can watch but not take the seat (`ACCOUNT_REQUIRED`), the same account
+  can't take both seats (`SAME_ACCOUNT`), and a game starts only once both seated players are
+  logged in (a player who logs out while waiting holds it up until they log back in). Wins by line, timeout, resignation and abandonment all count; a game that never
   started doesn't, and neither does one in which a player never made a move (like an aborted
   game on a chess site: the result stands, no rating changes, the result card says so).
 - **Elo**, a separate rating per time control. Everyone starts at **500**. After each rated game:
@@ -201,17 +204,19 @@ with `{ ok: true, ... }` or `{ ok: false, error }`. Malformed payloads get
 
 ### Client → server
 
-| Event             | Payload                                                                           | Ack (success)                                                                    | Errors                                                                                                                    |
-| ----------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `room:create`     | `{ timeControl?, token? }` (default `standard`)                                   | `{ ok, roomId }`                                                                 | `IN_GAME` + `roomId` (that token is seated in a countdown/running game), `RATE_LIMITED`, `SERVER_BUSY`, `INVALID_PAYLOAD` |
-| `room:join`       | `{ roomId, token, watch? }` (token 16–128 chars; `watch`: don't take a free seat) | `{ ok, role, snapshot }`                                                         | `ROOM_NOT_FOUND`, `INVALID_PAYLOAD`                                                                                       |
-| `game:move`       | `{ cell: 0–8 }`                                                                   | `{ ok }`                                                                         | `NOT_YOUR_TURN`, `OCCUPIED`, `GAME_OVER`, `NOT_PLAYING`, `NOT_A_PLAYER`, `NOT_IN_ROOM`, `INVALID_PAYLOAD`                 |
-| `game:resign`     | `{}`                                                                              | `{ ok }`                                                                         | `NOT_PLAYING`, `GAME_OVER`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                 |
-| `rematch:request` | `{}`                                                                              | `{ ok }` (starts when both asked)                                                | `NOT_ENDED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                                |
-| `time:ping`       | `{ t0 }`                                                                          | `{ ok, t0, serverNow }`                                                          | `INVALID_PAYLOAD`                                                                                                         |
-| `queue:join`      | `{ token, timeControl? }`                                                         | `{ ok }`                                                                         | `IN_GAME` + `roomId` (seated in that countdown/running game), `INVALID_PAYLOAD`                                           |
-| `queue:leave`     | `{}`                                                                              | `{ ok }`                                                                         | `INVALID_PAYLOAD`                                                                                                         |
-| `game:live`       | `{ token }`                                                                       | `{ ok, roomId }` (the countdown/running game that token is seated in, or `null`) | `INVALID_PAYLOAD`                                                                                                         |
+| Event              | Payload                                                                           | Ack (success)                                                                    | Errors                                                                                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `room:create`      | `{ timeControl?, token?, ranked? }` (default `standard`, casual)                  | `{ ok, roomId }`                                                                 | `IN_GAME` + `roomId` (that token is seated in a countdown/running game), `ACCOUNT_REQUIRED` (ranked without an account), `RATE_LIMITED`, `SERVER_BUSY`, `INVALID_PAYLOAD` |
+| `room:join`        | `{ roomId, token, watch? }` (token 16–128 chars; `watch`: don't take a free seat) | `{ ok, role, snapshot }`                                                         | `ROOM_NOT_FOUND`, `ACCOUNT_REQUIRED` / `SAME_ACCOUNT` (a seat in a ranked room), `INVALID_PAYLOAD`                                                                        |
+| `room:timeControl` | `{ timeControl }` (creator, before anyone else joins)                             | `{ ok }`                                                                         | `LOCKED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`, `INVALID_PAYLOAD`                                                                                                                |
+| `room:ranked`      | `{ ranked }` (creator, before anyone else joins)                                  | `{ ok }`                                                                         | `ACCOUNT_REQUIRED` (to ranked as a guest), `LOCKED` (also quick-match rooms), `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                               |
+| `game:move`        | `{ cell: 0–8 }`                                                                   | `{ ok }`                                                                         | `NOT_YOUR_TURN`, `OCCUPIED`, `GAME_OVER`, `NOT_PLAYING`, `NOT_A_PLAYER`, `NOT_IN_ROOM`, `INVALID_PAYLOAD`                                                                 |
+| `game:resign`      | `{}`                                                                              | `{ ok }`                                                                         | `NOT_PLAYING`, `GAME_OVER`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                                                                 |
+| `rematch:request`  | `{}`                                                                              | `{ ok }` (starts when both asked)                                                | `NOT_ENDED`, `NOT_A_PLAYER`, `NOT_IN_ROOM`                                                                                                                                |
+| `time:ping`        | `{ t0 }`                                                                          | `{ ok, t0, serverNow }`                                                          | `INVALID_PAYLOAD`                                                                                                                                                         |
+| `queue:join`       | `{ token, timeControl? }`                                                         | `{ ok }`                                                                         | `IN_GAME` + `roomId` (seated in that countdown/running game), `INVALID_PAYLOAD`                                                                                           |
+| `queue:leave`      | `{}`                                                                              | `{ ok }`                                                                         | `INVALID_PAYLOAD`                                                                                                                                                         |
+| `game:live`        | `{ token }`                                                                       | `{ ok, roomId }` (the countdown/running game that token is seated in, or `null`) | `INVALID_PAYLOAD`                                                                                                                                                         |
 
 Accounts, profiles and leaderboards (`SERVER_ERROR` if storage fails; `INVALID_PAYLOAD` for
 malformed payloads):
@@ -268,6 +273,7 @@ the client joins that way until the visitor has a name.
   gameNumber: number;
   forfeitMs: number;
   matched: boolean;                  // room came from the quick-match queue
+  ranked: boolean;                   // ranked link game: accounts only, rated
   rated: boolean;                    // this game is rated (fixed at its start; before: will it be)
   ratingVoid: boolean;               // ended rated game didn't count: a player never moved
   ratingChange: Record<'X' | 'O', { before: number; after: number }> | null; // after a rated game

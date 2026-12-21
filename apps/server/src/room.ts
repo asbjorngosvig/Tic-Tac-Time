@@ -99,6 +99,8 @@ export class Room {
   private ratingChange: Record<Mark, RatingChangeView> | null = null;
   /** Kept across rematches; the creator can change it only until the opponent joins. */
   private tc: TimeControl;
+  /** Ranked link game: accounts only, rated like quick match. Same lock as the time control. */
+  private _ranked = false;
 
   /** Called whenever the public state changes; the transport broadcasts a snapshot. */
   onChange: () => void = () => {};
@@ -138,9 +140,7 @@ export class Room {
    * claimed the seat (a link guest, or any quick-match room) it is locked.
    */
   setTimeControl(seat: Seat, id: TimeControlId): Ack {
-    if (seat !== 'p1' || this.seats.p2 || this.phase !== 'waiting' || this.gameNumber > 0) {
-      return { ok: false, error: 'LOCKED' };
-    }
+    if (this.settingsLocked(seat)) return { ok: false, error: 'LOCKED' };
     if (id !== this._timeControl) {
       this._timeControl = id;
       this.tc = this.resolve(id);
@@ -148,6 +148,34 @@ export class Room {
       this.changed();
     }
     return { ok: true };
+  }
+
+  private settingsLocked(seat: Seat): boolean {
+    return seat !== 'p1' || !!this.seats.p2 || this.phase !== 'waiting' || this.gameNumber > 0;
+  }
+
+  get ranked(): boolean {
+    return this._ranked;
+  }
+
+  /**
+   * Casual or ranked, under the same lock as the time control (also at creation, with no seat
+   * claimed yet). Quick-match rooms are rated by their own rule and can't be switched. The caller
+   * checks the creator has an account before switching to ranked.
+   */
+  setRanked(seat: Seat, ranked: boolean): Ack {
+    if (this.matched || this.settingsLocked(seat)) return { ok: false, error: 'LOCKED' };
+    if (ranked !== this._ranked) {
+      this._ranked = ranked;
+      this.touch();
+      this.changed();
+    }
+    return { ok: true };
+  }
+
+  /** The seat a new player would claim, if any. */
+  get freeSeat(): Seat | null {
+    return SEATS.find((s) => !this.seats[s]) ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -192,10 +220,7 @@ export class Room {
     if (s.connections > 0) return;
     this.touch();
     if (this.phase === 'countdown') {
-      this.clock.clearTimeout(this.countdownTimer);
-      this.countdownTimer = null;
-      this.countdownEndsAt = null;
-      this.phase = 'waiting';
+      this.cancelCountdown();
     } else if (this.phase === 'playing' && !this.isOnline(s.token)) {
       this.armForfeit(seat);
     }
@@ -258,14 +283,17 @@ export class Room {
     const prev = this.profiles[seat];
     if (JSON.stringify(prev) === JSON.stringify(profile)) return;
     this.profiles[seat] = profile;
+    // Ranked: an account logging in lets the game start; one logging out stops the countdown.
+    if (this.phase === 'countdown' && !this.canStart()) this.cancelCountdown();
+    else this.maybeStartCountdown();
     this.changed();
   }
 
-  /** Rated = a quick-match room with two different accounts seated. */
+  /** Rated = a quick-match or ranked room with two different accounts seated. */
   private wouldBeRated(): boolean {
     const { p1, p2 } = this.profiles;
     return (
-      this.matched &&
+      (this.matched || this._ranked) &&
       p1?.accountId != null &&
       p2?.accountId != null &&
       p1.accountId !== p2.accountId
@@ -291,8 +319,21 @@ export class Room {
   // Game flow
   // -------------------------------------------------------------------------
 
+  /** A ranked game starts only between two different accounts (seats load their profile async). */
+  private canStart(): boolean {
+    return !this._ranked || this.wouldBeRated();
+  }
+
+  private cancelCountdown(): void {
+    this.clock.clearTimeout(this.countdownTimer);
+    this.countdownTimer = null;
+    this.countdownEndsAt = null;
+    this.phase = 'waiting';
+  }
+
   private maybeStartCountdown(): void {
     if (this.phase !== 'waiting' || !SEATS.every((s) => this.isConnected(s))) return;
+    if (!this.canStart()) return;
     this.phase = 'countdown';
     this.countdownEndsAt = this.clock.now() + this.opts.countdownMs;
     this.countdownTimer = this.clock.setTimeout(() => this.startGame(), this.opts.countdownMs);
@@ -492,6 +533,7 @@ export class Room {
       gameNumber: this.gameNumber,
       forfeitMs: this.opts.forfeitMs,
       matched: this.matched,
+      ranked: this._ranked,
       rated: g ? this.rated : this.wouldBeRated(),
       ratingVoid: this.phase === 'ended' && this.ratingVoid,
       ratingChange: this.phase === 'ended' ? this.ratingChange : null,

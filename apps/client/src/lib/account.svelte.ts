@@ -34,6 +34,8 @@ export type Outcome<T = object> =
   ({ ok: true } & T) | { ok: false; error: ErrorCode; message: string };
 
 const TIMEOUT_MS = 8000;
+
+export type DialogMode = 'pick' | 'login' | 'account';
 const NAME_KEY = 'ttt.name';
 
 function storedName(): string | null {
@@ -66,18 +68,18 @@ class PlayerStore {
   helloError = $state<ErrorCode | null>(null);
   /** The name dialog was opened on purpose (header chip, Log in buttons). */
   dialogOpen = $state(false);
-  /** Which form the dialog shows: pick a name, or log in to a registered one. */
-  dialogMode = $state<'pick' | 'login'>('pick');
+  /** Which form the dialog shows: pick a name, log in, or create an account (for ranked). */
+  dialogMode = $state<DialogMode>('pick');
   /** Name the dialog should start with. */
   wanted = $state(storedName() ?? '');
   /** One line for the dialog to show once (e.g. why this browser was logged out). */
   notice = $state<string | null>(null);
 
   /** Waiters from `requireName`, answered when the dialog closes. */
-  private waiting: ((named: boolean) => void)[] = [];
+  private waiting: { done: (ok: boolean) => void; account: boolean }[] = [];
   private loadedWaiters: (() => void)[] = [];
 
-  openDialog(mode: 'pick' | 'login' = 'pick'): void {
+  openDialog(mode: DialogMode = 'pick'): void {
     this.dialogMode = mode;
     this.dialogOpen = true;
   }
@@ -85,7 +87,8 @@ class PlayerStore {
   closeDialog(): void {
     this.dialogOpen = false;
     const named = this.session !== null;
-    for (const done of this.waiting.splice(0)) done(named);
+    const registered = this.session?.registered === true;
+    for (const w of this.waiting.splice(0)) w.done(w.account ? registered : named);
   }
 
   /** Resolves once the first `session:hello` has been answered. */
@@ -103,7 +106,18 @@ class PlayerStore {
     await this.whenLoaded();
     if (this.session) return true;
     if (!this.dialogOpen) this.openDialog(this.helloError === 'NAME_REGISTERED' ? 'login' : 'pick');
-    return new Promise((resolve) => this.waiting.push(resolve));
+    return new Promise((done) => this.waiting.push({ done, account: false }));
+  }
+
+  /**
+   * Ranked games need an account: asks the player to create one (or log in) if they're a guest.
+   * True once logged in, false if the dialog was closed first.
+   */
+  async requireAccount(): Promise<boolean> {
+    await this.whenLoaded();
+    if (this.session?.registered) return true;
+    this.openDialog(this.helloError === 'NAME_REGISTERED' ? 'login' : 'account');
+    return new Promise((done) => this.waiting.push({ done, account: true }));
   }
 
   constructor() {

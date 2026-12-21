@@ -15,6 +15,7 @@
   import Countdown from '../components/Countdown.svelte';
   import Piece from '../components/Piece.svelte';
   import PixelArrow from '../components/PixelArrow.svelte';
+  import RankedPicker from '../components/RankedPicker.svelte';
   import ResultOverlay from '../components/ResultOverlay.svelte';
   import TimeControlPicker from '../components/TimeControlPicker.svelte';
   import { player } from '../lib/account.svelte';
@@ -55,6 +56,10 @@
   const tc = $derived(TIME_CONTROLS[s?.timeControl ?? 'standard']);
   const increment = $derived(incrementForMove(tc, moveNumber));
   const link = $derived(`${location.origin}/game/${roomId}`);
+  /** Seated and still waiting for someone to take the other seat. */
+  const inviting = $derived(
+    !!s && me !== null && s.phase === 'waiting' && !s.players[other(me)].joined,
+  );
 
   /** The player's chosen name; before they have one, who they are to you. */
   function labelFor(mark: Mark): string {
@@ -65,13 +70,17 @@
     return mark === me ? 'You' : 'Opponent';
   }
 
-  // Opening a link to a game with a free seat: ask for a name (once) before taking it. Without
-  // one you just watch.
+  // Opening a link to a game with a free seat: ask for a name (once) before taking it, or an
+  // account in a ranked game. Without one you just watch.
+  const takeSeat = (): Promise<boolean> =>
+    s?.ranked ? player.requireAccount() : player.requireName();
+  /** A guest seated (or about to sit) in a ranked game: needs to log in or create an account. */
+  const needAccount = $derived(!!s?.ranked && !player.session?.registered);
   let asked = false;
   $effect(() => {
     if (room.seatFree && !asked) {
       asked = true;
-      void player.requireName();
+      void takeSeat();
     }
   });
 
@@ -80,11 +89,13 @@
   async function newGame(): Promise<void> {
     if (creating || !s) return;
     const timeControl = s.timeControl;
+    // Same control, and ranked again if this one was (while logged in).
+    const ranked = s.ranked && !!player.session?.registered;
     if (!(await player.requireName())) return;
     creating = true;
     try {
       timeControlPref.value = timeControl;
-      router.go(`/game/${await createRoom(timeControl)}`);
+      router.go(`/game/${await createRoom(timeControl, ranked)}`);
     } catch (err) {
       // Seated in another live game: go back to it rather than forfeit it.
       if (err instanceof CreateRoomError && err.inGame) {
@@ -177,6 +188,14 @@
     if (!s) return '';
     switch (s.phase) {
       case 'waiting':
+        if (me && needAccount) return 'Ranked: account needed';
+        if (
+          me &&
+          s.ranked &&
+          s.players[other(me)].joined &&
+          !s.players[other(me)].profile?.registered
+        )
+          return 'Waiting for your opponent to log in';
         if (me) return 'Waiting for an opponent';
         return host ? `${host} is waiting for an opponent` : 'Waiting for players';
       case 'countdown':
@@ -227,7 +246,7 @@
             player={s.players[mark]}
             label={labelFor(mark)}
             you={mark === me}
-            showRating={s.matched}
+            showRating={s.matched || s.ranked}
             runningSince={runningSince(mark)}
             forfeitMs={s.forfeitMs}
           />
@@ -238,13 +257,18 @@
         {#if myTurn}<PixelArrow class="blink" />{/if}
         <span>{statusText}</span>
         {#if room.seatFree}
-          <button class="btn primary sit" onclick={() => void player.requireName()}
-            >{host ? `Play ${host}` : 'Play'}</button
+          <button class="btn primary sit" onclick={() => void takeSeat()}>
+            <span>{host ? `Play ${host}` : 'Play'}</span>
+            {#if needAccount}<small>Account needed</small>{/if}
+          </button>
+        {:else if me && needAccount && s.phase !== 'playing'}
+          <button class="btn primary sit" onclick={() => void player.requireAccount()}
+            >Log in</button
           >
         {:else if room.role === 'spectator'}<span class="chip tag">Spectating</span>{/if}
       </div>
 
-      {#if me && s.phase === 'waiting'}
+      {#if inviting}
         <!-- Phones: the invite comes before the (empty) board; the sheet's copy is hidden. -->
         <div class="invite-top">{@render invite()}</div>
       {/if}
@@ -291,14 +315,16 @@
       <p class="sheet-head">
         <span class="tc-name">{tc.name}</span>
         <span class="tc-label tabular">{timeControlLabel(tc)}</span>
-        {#if s.rated}
+        {#if s.ranked}
+          <span class="chip rated">Ranked</span>
+        {:else if s.rated}
           <span class="chip rated">Rated</span>
         {:else}
           <span class="chip casual">Casual</span>
         {/if}
       </p>
 
-      {#if me && s.phase === 'waiting'}
+      {#if inviting}
         <div class="invite-side">{@render invite()}</div>
       {/if}
 
@@ -360,10 +386,20 @@
 {#snippet invite()}
   {#if s}
     <section class="invite panel">
-      <h2>Invite</h2>
+      <h2>
+        Invite
+        <span class="chip" class:rated={s.ranked} class:casual={!s.ranked}
+          >{s.ranked ? 'Ranked' : 'Casual'}</span
+        >
+      </h2>
       <p>Send this link. The first person to open it plays you.</p>
       {#if room.canChangeTimeControl}
         <TimeControlPicker bind:value={() => s.timeControl, (v) => void room.setTimeControl(v)} />
+        <RankedPicker
+          bind:value={
+            () => (s.ranked ? 'ranked' : 'casual'), (v) => void room.setRanked(v === 'ranked')
+          }
+        />
       {/if}
       <div class="link">
         <input readonly value={link} onfocus={(e) => e.currentTarget.select()} />
@@ -509,8 +545,30 @@
   }
 
   .invite h2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
     font-size: 1.1rem;
     margin-bottom: 0.4rem;
+  }
+
+  .sit {
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 0.2rem;
+    white-space: nowrap;
+  }
+
+  /* Wide screens: the sheet head right above already says Ranked / Casual. */
+  .invite-side .invite h2 .chip {
+    display: none;
+  }
+
+  .sit small {
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    opacity: 0.85;
   }
 
   .invite p {

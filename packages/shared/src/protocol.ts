@@ -20,6 +20,8 @@ export const createRoomSchema = z
     timeControl: timeControlIdSchema.optional(),
     /** The creator's session token: refused with `IN_GAME` while it holds a seat in a live game. */
     token: tokenSchema.optional(),
+    /** Ranked (rated, accounts only) instead of casual. Needs `token` with an account. */
+    ranked: z.boolean().optional(),
   })
   .strict();
 export const joinRoomSchema = z
@@ -33,6 +35,7 @@ export const joinRoomSchema = z
 export const moveSchema = z.object({ cell: z.number().int().min(0).max(8) }).strict();
 export const emptySchema = z.object({}).strict();
 export const setTimeControlSchema = z.object({ timeControl: timeControlIdSchema }).strict();
+export const setRankedSchema = z.object({ ranked: z.boolean() }).strict();
 export const pingSchema = z.object({ t0: z.number().finite() }).strict();
 export const queueJoinSchema = z
   .object({ token: tokenSchema, timeControl: timeControlIdSchema.optional() })
@@ -76,6 +79,7 @@ export type CreateRoomPayload = z.infer<typeof createRoomSchema>;
 export type JoinRoomPayload = z.infer<typeof joinRoomSchema>;
 export type MovePayload = z.infer<typeof moveSchema>;
 export type SetTimeControlPayload = z.infer<typeof setTimeControlSchema>;
+export type SetRankedPayload = z.infer<typeof setRankedSchema>;
 export type PingPayload = z.infer<typeof pingSchema>;
 export type QueueJoinPayload = z.infer<typeof queueJoinSchema>;
 export type SessionHelloPayload = z.infer<typeof sessionHelloSchema>;
@@ -146,12 +150,17 @@ export interface Snapshot {
   gameNumber: number;
   /** How long a disconnected player has to come back before forfeiting. */
   forfeitMs: number;
-  /** The room came from the quick-match queue (only those games can be rated). */
+  /** The room came from the quick-match queue. */
   matched: boolean;
   /**
+   * A ranked link game (picked by the creator): only accounts can take a seat, and a game starts
+   * only between two different accounts.
+   */
+  ranked: boolean;
+  /**
    * Whether the current game is rated (fixed when it starts). Before a game starts: whether it
-   * will be. Only quick-match rooms between two different registered, logged-in players are
-   * rated.
+   * will be. Quick-match and ranked rooms between two different registered, logged-in players
+   * are rated.
    */
   rated: boolean;
   /**
@@ -226,8 +235,12 @@ export type ErrorCode =
   | 'NOT_A_PLAYER'
   | 'NOT_PLAYING'
   | 'NOT_ENDED'
-  /** `room:timeControl` after the opponent joined, or from anyone but the creator. */
+  /** `room:timeControl` / `room:ranked` after the opponent joined, or from anyone but the creator. */
   | 'LOCKED'
+  /** A seat in a ranked room (or making a room ranked) needs a logged-in account. */
+  | 'ACCOUNT_REQUIRED'
+  /** The other seat in this ranked room is held by the same account. */
+  | 'SAME_ACCOUNT'
   /** `queue:join` / `room:create` while holding a seat in a countdown or running game. */
   | 'IN_GAME'
   /** Name breaks the length or character rules (`NICKNAME_RE`). */
@@ -286,6 +299,8 @@ export interface ClientToServerEvents {
   'room:join': (payload: JoinRoomPayload, ack: (res: JoinRoomAck) => void) => void;
   /** Creator only, before anyone else has taken the second seat. */
   'room:timeControl': (payload: SetTimeControlPayload, ack: (res: Ack) => void) => void;
+  /** Casual or ranked: creator only, before anyone else has taken the second seat. */
+  'room:ranked': (payload: SetRankedPayload, ack: (res: Ack) => void) => void;
   'game:move': (payload: MovePayload, ack: (res: Ack) => void) => void;
   'game:resign': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
   'rematch:request': (payload: Record<string, never>, ack: (res: Ack) => void) => void;

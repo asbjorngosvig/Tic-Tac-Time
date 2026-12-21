@@ -85,7 +85,7 @@ apps/server/src/
                 handlers (rejection → SERVER_ERROR); ignores events with no ack callback
   accountSocket.ts  session:hello, name:set, account:*, profile:get, leaderboard:get handlers
   clock.ts      Clock interface; createSystemClock(); ManualClock (fake time for tests)
-  room.ts       Room: time control (fixed per room), `matched` flag, seats/tokens, seat profiles,
+  room.ts       Room: time control (fixed per room), `matched` flag, `ranked` (setRanked, canStart), seats/tokens, seat profiles,
                 phases (waiting→countdown→playing→ended), turn timer, 30 s forfeit timer, rematch
                 (swaps X/O), rated flag fixed at game start, onGameEnded, snapshot(), isExpired()
   roomManager.ts  create/get rooms, sweep expired rooms every 30 s. Doesn't depend on
@@ -100,7 +100,7 @@ apps/server/src/
                 default since every client is 127.0.0.1; h.browser(token, headers) for
                 X-Forwarded-For;
                 h.queue() for queue clients, h.call(event, payload), h.browser(token?), h.named(name), h.account(name, password),
-                h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings/hardening
+                h.quickMatch(tokenA, tokenB)), game/queue/timeControl/accounts/ratings/ranked/hardening
                 .int.test.ts
 apps/client/src/
   main.ts (imports the self-hosted @fontsource fonts; no Google Fonts, licences in
@@ -120,7 +120,8 @@ apps/client/src/
                 contact from lib/site.ts CONTACT_EMAIL, TODO for the owner), Reserved (404 only),
                 Game (clock case, board, scoresheet, resign, invite), Queue (/play: searching
                 screen, elapsed time, players searching, Cancel)
-  components/   TimeControlPicker (radio group, bind:value; in CreateGame and Queue), Board,
+  components/   OptionPicker (generic pixel radio group) → TimeControlPicker (in CreateGame and
+                Queue) and RankedPicker (Casual/Ranked: CreateGame and the invite panel), Board,
                 Clock (one chess-clock face; redraws every animation frame, tenths under 10 s),
                 Piece (pixel X/O sprite used everywhere), PixelArrow, CreateGame, Countdown,
                 ResultOverlay (docks below the board under 560px; rating change after rated
@@ -171,6 +172,16 @@ turnStartedAt)`, where `serverNow()` is local time plus the estimated offset.
   anyone else has joined; otherwise `LOCKED`) and `queue:join {token, timeControl?}` (default
   `standard`). The Snapshot carries `timeControl` (an id; clients look it up in `TIME_CONTROLS`).
   Room option `initialClockMs` (default `null`) overrides the start clock, for tests only.
+- **Casual / Ranked link games:** `room:create {…, ranked?}` (default casual; ranked needs the
+  token to have an account, else `ACCOUNT_REQUIRED`) and `room:ranked {ranked}` (same lock as
+  `room:timeControl`; switching to ranked needs an account; quick-match rooms → `LOCKED`). The
+  Snapshot carries `ranked`. In a ranked room `room:join` refuses a new seat to a guest
+  (`ACCOUNT_REQUIRED`) or to the other seat's account (`SAME_ACCOUNT`); the client then joins
+  with `watch` and its "Play <name>" button says "Account needed" (`room.seatBlock`,
+  `player.requireAccount()` → NameDialog's `account` mode: name + password creates an account).
+  `Room.canStart()` holds the countdown until both seats are two different accounts, and
+  `setProfile` cancels a running countdown if one logs out (logout, name change,
+  `session:ended`); that player sees "Ranked: account needed" + Log in.
 - **One live game per player:** `room:create {timeControl?, token?}` is refused with `IN_GAME`
   (+ `roomId`) while that token holds a seat in a countdown/running game, like `queue:join`; the
   client then goes to that game with a flash "You're still in this game" (`backToLiveGame` in
@@ -206,7 +217,7 @@ pnpm install
 pnpm dev            # server :3000 (tsx watch, --port 3000) + Vite :5173 (proxies /socket.io)
 pnpm dev:alt        # server :3001 + Vite :5174 (`--mode alt` → apps/client/.env.alt), for a
                     # worktree running beside the main checkout's `pnpm dev`
-pnpm test           # Vitest projects: shared + server (213 tests)
+pnpm test           # Vitest projects: shared + server (226 tests)
 pnpm admin list     # moderate registered names (rename/delete/block); uses TTT_DB_PATH
 pnpm typecheck      # tsc for shared/server, svelte-check for client
 pnpm lint           # ESLint 10 flat config (eslint.config.js)
@@ -265,8 +276,10 @@ Ubuntu): typecheck, lint, format:check, test, build, plus a `pnpm release` smoke
   recorded (`recordRated` checks both accounts still exist).
 - **Ratings:** basic Elo per time control: start 500, K = 32 for everyone, rounded to whole
   numbers, floor 100 (equal ratings → ±16). A game is rated only in a `matched` (quick-match)
-  room with two **different** registered, logged-in players seated, decided when each game starts (rematches
-  included). An opponent without a password → unrated for both. Link games are never rated. The leaderboard
+  or `ranked` (link, creator's choice) room with two **different** registered, logged-in players
+  seated, decided when each game starts (rematches included). In quick match an opponent without
+  an account → unrated for both; a ranked room never seats a guest. Casual link games are never
+  rated. The leaderboard
   ranks every registered player with at least one rated game in that control (no provisional
   state). Each rated game is stored with both players'
   before/after ratings. A rated game in which a player never moved doesn't count
@@ -362,3 +375,9 @@ bullet match (500 → 516 / 484 on the faces, "−16 · opponent +16" on the res
 ranked on the leaderboard), a wrong then right password logging in on a third
 origin with the saved stats, and logging out back to the name dialog. The release
 bundle runs without node_modules and creates the DB at the default path. Out of scope: chat.
+
+Casual / Ranked link games are built and verified in a browser (phone and desktop): a guest
+picking Ranked gets the create-account dialog, a ranked room refuses a guest seat ("Play Annie ·
+Account needed") until they create an account, a rated private game (516 / 484), "Not rated"
+with no moves, New game stays ranked, and a creator who logs out holds the game until they log
+back in.

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { NICKNAME_MAX, NICKNAME_PROBLEM_TEXT, PASSWORD_MAX, nicknameProblem } from '@ttt/shared';
-  import { errorText, player } from '../lib/account.svelte';
+  import { errorText, player, type DialogMode } from '../lib/account.svelte';
   import { router } from '../lib/router.svelte';
 
   /**
@@ -8,11 +8,13 @@
    * queue: `player.requireName`), or on purpose from the header chip and the Log in buttons.
    * Picking a name is all you need to play; an account's name asks for its password (log in).
    * It can always be closed: reading and watching work without a name.
+   * `account` mode (`player.requireAccount`, for ranked games): name + password creates an
+   * account (taking the name first if needed), or switch to Log in.
    */
   const open = $derived(player.dialogOpen);
 
   let el = $state<HTMLDialogElement>();
-  let mode = $state<'pick' | 'login'>('pick');
+  let mode = $state<DialogMode>('pick');
   let name = $state('');
   let password = $state('');
   let error = $state<string | null>(null);
@@ -25,7 +27,12 @@
     if (open && !el.open) {
       triedName = player.helloError === 'NAME_REGISTERED';
       mode = triedName ? 'login' : player.dialogMode;
-      name = player.dialogOpen && player.session ? '' : player.wanted;
+      name =
+        mode === 'account'
+          ? (player.session?.name ?? player.wanted)
+          : player.dialogOpen && player.session
+            ? ''
+            : player.wanted;
       password = '';
       error =
         player.notice ??
@@ -41,10 +48,19 @@
     player.closeDialog();
   }
 
-  function switchMode(next: 'pick' | 'login'): void {
+  function switchMode(next: DialogMode): void {
     mode = next;
     error = null;
     password = '';
+  }
+
+  /** Takes the name (unless it's already this browser's), then adds the password. */
+  async function createAccount(n: string, pw: string) {
+    if (player.session?.name !== n) {
+      const named = await player.setName(n);
+      if (!named.ok) return named;
+    }
+    return player.register(pw);
   }
 
   async function submit(e: SubmitEvent): Promise<void> {
@@ -54,15 +70,17 @@
       error = NICKNAME_PROBLEM_TEXT[problem];
       return;
     }
-    if (mode === 'login' && !password) {
-      error = 'Enter the password.';
+    if (mode !== 'pick' && !password) {
+      error = mode === 'login' ? 'Enter the password.' : 'Choose a password.';
       return;
     }
     busy = true;
     const res =
       mode === 'pick'
         ? await player.setName(name.trim())
-        : await player.login(name.trim(), password);
+        : mode === 'login'
+          ? await player.login(name.trim(), password)
+          : await createAccount(name.trim(), password);
     busy = false;
     if (res.ok) {
       error = null;
@@ -92,13 +110,27 @@
   <button class="close" type="button" onclick={close} aria-label="Close">✕</button>
   <form onsubmit={submit} novalidate>
     <p class="kicker">
-      {mode === 'login' ? 'Welcome back' : player.session ? 'Your name' : 'Welcome'}
+      {mode === 'login'
+        ? 'Welcome back'
+        : mode === 'account'
+          ? 'Ranked'
+          : player.session
+            ? 'Your name'
+            : 'Welcome'}
     </p>
     <h2 id="name-dialog-title">
-      {mode === 'login' ? 'Log in' : player.session ? 'Change name' : 'Choose a name'}
+      {mode === 'login'
+        ? 'Log in'
+        : mode === 'account'
+          ? 'Create an account'
+          : player.session
+            ? 'Change name'
+            : 'Choose a name'}
     </h2>
 
-    {#if player.session && player.dialogOpen}
+    {#if mode === 'account'}
+      <p class="intro">Ranked games need an account.</p>
+    {:else if player.session && player.dialogOpen}
       <p class="current">
         {player.session.registered ? 'Logged in as' : 'Playing as'}
         <strong>{player.session.name}</strong>.
@@ -117,7 +149,7 @@
         id="name-input"
         class="input"
         bind:value={name}
-        autocomplete={mode === 'login' ? 'username' : 'nickname'}
+        autocomplete={mode === 'pick' ? 'nickname' : 'username'}
         autocapitalize="off"
         spellcheck="false"
         maxlength={NICKNAME_MAX}
@@ -128,7 +160,7 @@
       <p id="name-hint" class="field-hint">3–16 letters, digits, _ or -.</p>
     </div>
 
-    {#if mode === 'login'}
+    {#if mode !== 'pick'}
       <div class="field">
         <label for="password-input">Password</label>
         <input
@@ -136,7 +168,7 @@
           class="input"
           type="password"
           bind:value={password}
-          autocomplete="current-password"
+          autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
           maxlength={PASSWORD_MAX}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={error ? 'name-dialog-error' : undefined}
@@ -150,9 +182,9 @@
 
     <div class="actions">
       <button class="btn primary" type="submit" disabled={busy}>
-        {#if busy}…{:else if mode === 'login'}Log in{:else}OK{/if}
+        {#if busy}…{:else if mode === 'login'}Log in{:else if mode === 'account'}Create account{:else}OK{/if}
       </button>
-      {#if mode === 'pick'}
+      {#if mode !== 'login'}
         <button class="btn link" type="button" onclick={() => switchMode('login')}>
           I have an account
         </button>
@@ -163,14 +195,15 @@
       {/if}
     </div>
 
-    {#if player.session && player.dialogOpen}
+    {#if player.session && player.dialogOpen && mode !== 'account'}
       <p class="foot">
         <a
           href="/profile"
           onclick={(e) => {
             player.closeDialog();
             router.link(e);
-          }}>{player.session.registered ? 'Your profile' : 'Add a password to save your stats'}</a
+          }}
+          >{player.session.registered ? 'Your profile' : 'Create an account to save your stats'}</a
         >
         {#if player.session.registered}
           ·

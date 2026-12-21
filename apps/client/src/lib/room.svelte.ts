@@ -13,6 +13,7 @@ const ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
   LOCKED: 'Your opponent is here: the time control is locked.',
   OCCUPIED: 'That square is taken.',
   GAME_OVER: 'The game is over.',
+  ACCOUNT_REQUIRED: 'Ranked games need an account.',
 };
 
 function totalMoves(s: Snapshot): number {
@@ -31,6 +32,11 @@ class RoomStore {
   moveKey = $state(0);
   /** Joined without a name, so as a spectator even if a seat was free. */
   watchOnly = $state(false);
+  /**
+   * Why a free seat in a ranked room wasn't taken: `account` = this browser is a guest (an
+   * account takes it), `same` = the other seat is this browser's account.
+   */
+  seatBlock = $state<'account' | 'same' | null>(null);
 
   private roomId: string | null = null;
 
@@ -38,7 +44,10 @@ class RoomStore {
     // Picking a name while watching: join again, taking a free seat if there still is one.
     $effect.root(() => {
       $effect(() => {
-        if (player.session && this.watchOnly && this.roomId && socket.connected) {
+        const session = player.session;
+        // A ranked seat refused a guest: try again only once they have an account.
+        const ready = session && (this.seatBlock !== 'account' || session.registered);
+        if (ready && this.watchOnly && this.roomId && socket.connected) {
           void this.sendJoin(this.roomId);
         }
       });
@@ -74,24 +83,36 @@ class RoomStore {
     this.snapshot = null;
     this.role = null;
     this.watchOnly = false;
+    this.seatBlock = null;
   }
 
   /** Watching without a name while a seat is still free: a name would take it. */
   get seatFree(): boolean {
     const s = this.snapshot;
-    return this.watchOnly && !!s && (!s.players.X.joined || !s.players.O.joined);
+    if (!this.watchOnly || !s || this.seatBlock === 'same') return false;
+    return !s.players.X.joined || !s.players.O.joined;
   }
 
   private async sendJoin(roomId: string): Promise<void> {
     // Without a name you only watch; a free seat is taken once you pick one.
     await player.whenLoaded();
     if (this.roomId !== roomId) return;
-    const watch = !player.session;
-    const res = await socket.emitWithAck('room:join', {
-      roomId,
-      token: getSessionToken(),
-      ...(watch ? { watch } : {}),
-    });
+    let watch = !player.session;
+    const join = () =>
+      socket.emitWithAck('room:join', {
+        roomId,
+        token: getSessionToken(),
+        ...(watch ? { watch } : {}),
+      });
+    let res = await join();
+    // A ranked room refused the seat: watch instead.
+    if (!res.ok && (res.error === 'ACCOUNT_REQUIRED' || res.error === 'SAME_ACCOUNT')) {
+      this.seatBlock = res.error === 'SAME_ACCOUNT' ? 'same' : 'account';
+      watch = true;
+      res = await join();
+    } else if (res.ok) {
+      this.seatBlock = null;
+    }
     if (this.roomId !== roomId) return;
     this.watchOnly = watch && res.ok && res.role === 'spectator';
     if (!res.ok) {
@@ -136,6 +157,15 @@ class RoomStore {
     return !(s.players.X.seat === 'p2' ? s.players.X : s.players.O).joined;
   }
 
+  /** Casual or ranked, like the time control. Ranked asks a guest for an account first. */
+  async setRanked(ranked: boolean): Promise<void> {
+    if (ranked === this.snapshot?.ranked) return;
+    if (ranked && !(await player.requireAccount())) return;
+    const res = await socket.emitWithAck('room:ranked', { ranked });
+    if (res.ok) createPref.ranked = ranked;
+    else this.flash(ERROR_TEXT[res.error] ?? res.error);
+  }
+
   async setTimeControl(timeControl: TimeControlId): Promise<void> {
     if (timeControl === this.snapshot?.timeControl) return;
     const res = await socket.emitWithAck('room:timeControl', { timeControl });
@@ -172,7 +202,11 @@ export const CREATE_ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
   RATE_LIMITED: "You've made a lot of games in a short time. Wait a minute and try again.",
   SERVER_BUSY: 'The server is full right now. Try again in a few minutes.',
   IN_GAME: "You're still in a game that's in progress. Finish or resign it first.",
+  ACCOUNT_REQUIRED: 'Ranked games need an account.',
 };
+
+/** Casual or ranked for the next Create a game (this page load only; casual by default). */
+export const createPref = $state({ ranked: false });
 
 /** A refused `room:create`; `inGame` is the live game this browser is still seated in. */
 export class CreateRoomError extends Error {
@@ -184,10 +218,10 @@ export class CreateRoomError extends Error {
   }
 }
 
-export async function createRoom(timeControl: TimeControlId): Promise<string> {
+export async function createRoom(timeControl: TimeControlId, ranked = false): Promise<string> {
   const res = await socket
     .timeout(5000)
-    .emitWithAck('room:create', { timeControl, token: getSessionToken() });
+    .emitWithAck('room:create', { timeControl, token: getSessionToken(), ranked });
   if (!res.ok) throw new CreateRoomError(res.error, 'roomId' in res ? res.roomId : null);
   return res.roomId;
 }
